@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Nota Servis</string>
+    <string name="nav_editor">Buat Nota</string>
+    <string name="nav_preview">Pratinjau</string>
+    <string name="nav_history">Riwayat</string>
+    <string name="nav_settings">Toko</string>
+    <string name="action_new_receipt">Nota Baru</string>
+    <string name="action_save_history">Simpan Riwayat</string>
+    <string name="action_update_history">Perbarui Riwayat</string>
+    <string name="action_send_whatsapp">Kirim WhatsApp (PDF)</string>
+    <string name="action_save_png">Simpan PNG</string>
+    <string name="action_save_jpg">Simpan JPG</string>
+    <string name="action_print_pdf">Cetak / PDF</string>
+    <string name="action_copy_text">Salin Teks</string>
+    <string name="logo_modal_title">Ubah Logo Toko</string>
+    <string name="logo_modal_subtitle">Tampil di header aplikasi, nota, dan file PDF</string>
+    <string name="settings_title">Identitas Toko &amp; Garansi</string>
+    <string name="settings_subtitle">Perubahan otomatis tersimpan ke perangkat Anda dan langsung tampil pada header nota.</string>
+    <string name="empty_history_title">Belum Ada Riwayat Nota</string>
+    <string name="empty_history_desc">Nota yang Anda simpan akan muncul di sini sehingga mudah dicari, dicetak ulang, atau dikirim ke WhatsApp pelanggan.</string>
+    <string name="empty_search_title">Tidak ada nota yang cocok dengan pencarian Anda</string>
+    <string name="empty_search_desc">Coba ubah kata kunci pencarian atau pilih filter status \"Semua\".</string>
+</resources>

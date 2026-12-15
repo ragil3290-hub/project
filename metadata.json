@@ -1,6 +1,6 @@
 {
-  "name": "Remix Nota Digital Servis & Penjualan Komputer",
-  "description": "Aplikasi web mobile-first untuk membuat nota digital servis laptop/PC dan penjualan sparepart komputer dengan pratinjau struk, ekspor PNG/JPG/PDF, kirim WhatsApp, dan riwayat transaksi lokal.",
+  "name": "Nota Servis",
+  "description": "Aplikasi Android untuk membuat nota digital servis laptop/PC dan penjualan sparepart komputer dengan pratinjau struk, ekspor PNG/JPG/PDF, kirim WhatsApp, dan riwayat transaksi lokal.",
   "requestFramePermissions": [],
   "majorCapabilities": []
 }

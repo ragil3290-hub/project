@@ -1,0 +1,496 @@
+package com.example.notaservis
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.NoteAdd
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.NoteAdd
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.material3.windowsizeclass.ExperimentalMaterial3WindowSizeClassApi
+import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
+import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.notaservis.data.model.StoreProfile
+import com.example.notaservis.ui.AppTab
+import com.example.notaservis.ui.MainUiState
+import com.example.notaservis.ui.MainViewModel
+import com.example.notaservis.ui.components.ReceiptPreviewPane
+import com.example.notaservis.ui.components.StoreLogoBox
+import com.example.notaservis.ui.screens.HistoryScreen
+import com.example.notaservis.ui.screens.ReceiptEditorScreen
+import com.example.notaservis.ui.screens.StoreSettingsScreen
+import com.example.notaservis.ui.theme.AppColors
+import com.example.notaservis.ui.theme.NotaServisTheme
+
+class MainActivity : ComponentActivity() {
+    @OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+
+        val app = application as NotaServisApp
+        setContent {
+            NotaServisTheme {
+                val windowSizeClass = calculateWindowSizeClass(this)
+                val isWideScreen = windowSizeClass.widthSizeClass != WindowWidthSizeClass.Compact
+                val viewModel: MainViewModel = viewModel(
+                    factory = MainViewModel.Factory(app.repository)
+                )
+                NotaServisMainScreen(
+                    viewModel = viewModel,
+                    isWideScreen = isWideScreen
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun NotaServisMainScreen(
+    viewModel: MainViewModel,
+    isWideScreen: Boolean
+) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(Unit) {
+        viewModel.toastEvents.collect { message ->
+            snackbarHostState.currentSnackbarData?.dismiss()
+            snackbarHostState.showSnackbar(message)
+        }
+    }
+
+    if (uiState.activeTab != AppTab.EDITOR) {
+        BackHandler {
+            viewModel.selectTab(AppTab.EDITOR)
+        }
+    }
+
+    val activeStoreName = uiState.store.name.trim().ifEmpty { StoreProfile.DEFAULT_NAME }
+
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        containerColor = AppColors.CanvasBg,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+        topBar = {
+            Column {
+                TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = Color.White,
+                        titleContentColor = AppColors.Slate900
+                    ),
+                    title = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            StoreLogoBox(
+                                logoPath = uiState.store.logoPath,
+                                storeName = activeStoreName,
+                                size = 38.dp
+                            )
+
+                            Column(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable { viewModel.selectTab(AppTab.EDITOR) }
+                            ) {
+                                Text(
+                                    text = activeStoreName,
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (uiState.store.tagline.trim().isNotEmpty()) {
+                                    Text(
+                                        text = uiState.store.tagline.trim(),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = AppColors.Slate500,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    },
+                    actions = {
+                        Button(
+                            onClick = { viewModel.createNewDraft() },
+                            modifier = Modifier
+                                .padding(end = 12.dp)
+                                .heightIn(min = 42.dp)
+                                .testTag("new_receipt_button"),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = AppColors.Blue700,
+                                contentColor = Color.White
+                            ),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.NoteAdd,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Nota Baru",
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                    }
+                )
+                HorizontalDivider(color = AppColors.Slate200)
+            }
+        },
+        bottomBar = {
+            if (!isWideScreen) {
+                Column {
+                    HorizontalDivider(color = AppColors.Slate200)
+                    NavigationBar(
+                        containerColor = Color.White,
+                        tonalElevation = 0.dp
+                    ) {
+                        NavigationBarItem(
+                            selected = uiState.activeTab == AppTab.EDITOR,
+                            onClick = { viewModel.selectTab(AppTab.EDITOR) },
+                            icon = {
+                                Icon(
+                                    imageVector = if (uiState.activeTab == AppTab.EDITOR) Icons.Filled.NoteAdd else Icons.Outlined.NoteAdd,
+                                    contentDescription = "Buat Nota"
+                                )
+                            },
+                            label = { Text("Buat Nota", maxLines = 1) },
+                            colors = navBarItemColors(),
+                            modifier = Modifier.testTag("nav_editor_tab")
+                        )
+                        NavigationBarItem(
+                            selected = uiState.activeTab == AppTab.PREVIEW,
+                            onClick = { viewModel.selectTab(AppTab.PREVIEW) },
+                            icon = {
+                                Icon(
+                                    imageVector = if (uiState.activeTab == AppTab.PREVIEW) Icons.Filled.Visibility else Icons.Outlined.Visibility,
+                                    contentDescription = "Pratinjau"
+                                )
+                            },
+                            label = { Text("Pratinjau", maxLines = 1) },
+                            colors = navBarItemColors(),
+                            modifier = Modifier.testTag("nav_preview_tab")
+                        )
+                        NavigationBarItem(
+                            selected = uiState.activeTab == AppTab.HISTORY,
+                            onClick = { viewModel.selectTab(AppTab.HISTORY) },
+                            icon = {
+                                Icon(
+                                    imageVector = if (uiState.activeTab == AppTab.HISTORY) Icons.Filled.History else Icons.Outlined.History,
+                                    contentDescription = "Riwayat"
+                                )
+                            },
+                            label = {
+                                Text("Riwayat (${uiState.history.size})", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            },
+                            colors = navBarItemColors(),
+                            modifier = Modifier.testTag("nav_history_tab")
+                        )
+                        NavigationBarItem(
+                            selected = uiState.activeTab == AppTab.SETTINGS,
+                            onClick = { viewModel.selectTab(AppTab.SETTINGS) },
+                            icon = {
+                                Icon(
+                                    imageVector = if (uiState.activeTab == AppTab.SETTINGS) Icons.Filled.Settings else Icons.Outlined.Settings,
+                                    contentDescription = "Toko"
+                                )
+                            },
+                            label = { Text("Toko", maxLines = 1) },
+                            colors = navBarItemColors(),
+                            modifier = Modifier.testTag("nav_settings_tab")
+                        )
+                    }
+                }
+            }
+        }
+    ) { innerPadding ->
+        if (uiState.isLoading) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
+                contentAlignment = Alignment.Center
+            ) {
+                CircularProgressIndicator(color = AppColors.Blue700)
+            }
+        } else if (isWideScreen) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                NavigationRail(
+                    containerColor = Color.White,
+                    modifier = Modifier.fillMaxHeight()
+                ) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    NavigationRailItem(
+                        selected = uiState.activeTab == AppTab.EDITOR || uiState.activeTab == AppTab.PREVIEW,
+                        onClick = { viewModel.selectTab(AppTab.EDITOR) },
+                        icon = {
+                            Icon(
+                                imageVector = if (uiState.activeTab == AppTab.EDITOR) Icons.Filled.NoteAdd else Icons.Outlined.NoteAdd,
+                                contentDescription = "Buat Nota"
+                            )
+                        },
+                        label = { Text("Buat Nota") },
+                        colors = navRailItemColors()
+                    )
+                    NavigationRailItem(
+                        selected = uiState.activeTab == AppTab.HISTORY,
+                        onClick = { viewModel.selectTab(AppTab.HISTORY) },
+                        icon = {
+                            Icon(
+                                imageVector = if (uiState.activeTab == AppTab.HISTORY) Icons.Filled.History else Icons.Outlined.History,
+                                contentDescription = "Riwayat"
+                            )
+                        },
+                        label = { Text("Riwayat (${uiState.history.size})") },
+                        colors = navRailItemColors()
+                    )
+                    NavigationRailItem(
+                        selected = uiState.activeTab == AppTab.SETTINGS,
+                        onClick = { viewModel.selectTab(AppTab.SETTINGS) },
+                        icon = {
+                            Icon(
+                                imageVector = if (uiState.activeTab == AppTab.SETTINGS) Icons.Filled.Settings else Icons.Outlined.Settings,
+                                contentDescription = "Toko"
+                            )
+                        },
+                        label = { Text("Toko") },
+                        colors = navRailItemColors()
+                    )
+                }
+                VerticalDivider(color = AppColors.Slate200)
+
+                Box(modifier = Modifier.weight(1f)) {
+                    when (uiState.activeTab) {
+                        AppTab.EDITOR, AppTab.PREVIEW -> {
+                            Row(modifier = Modifier.fillMaxSize()) {
+                                ReceiptEditorContent(
+                                    uiState = uiState,
+                                    viewModel = viewModel,
+                                    showMobilePreviewButton = false,
+                                    modifier = Modifier.weight(0.55f)
+                                )
+                                VerticalDivider(color = AppColors.Slate200)
+                                ReceiptPreviewPane(
+                                    receipt = uiState.draft,
+                                    store = uiState.store,
+                                    isSavedInHistory = uiState.isSavedInHistory,
+                                    onSaveToHistory = { viewModel.saveCurrentDraftToHistory() },
+                                    onNotify = { viewModel.showToast(it) },
+                                    modifier = Modifier
+                                        .weight(0.45f)
+                                        .fillMaxHeight()
+                                        .verticalScroll(rememberScrollState())
+                                        .padding(16.dp),
+                                    scrollable = false
+                                )
+                            }
+                        }
+                        AppTab.HISTORY -> {
+                            HistoryScreen(
+                                history = uiState.history,
+                                store = uiState.store,
+                                onLoadReceipt = { rec, openPreview ->
+                                    viewModel.loadFromHistory(rec, openPreview)
+                                },
+                                onDeleteReceipt = { id -> viewModel.deleteFromHistory(id) },
+                                onCreateNew = { viewModel.createNewDraft() },
+                                onNotify = { viewModel.showToast(it) }
+                            )
+                        }
+                        AppTab.SETTINGS -> {
+                            StoreSettingsScreen(
+                                store = uiState.store,
+                                lastSavedAt = uiState.storeSavedAt,
+                                onStoreChange = { viewModel.updateStoreProfile(it) },
+                                onResetDefault = { viewModel.resetStoreProfile() }
+                            )
+                        }
+                    }
+                }
+            }
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                when (uiState.activeTab) {
+                    AppTab.EDITOR -> {
+                        ReceiptEditorContent(
+                            uiState = uiState,
+                            viewModel = viewModel,
+                            showMobilePreviewButton = true
+                        )
+                    }
+                    AppTab.PREVIEW -> {
+                        ReceiptPreviewPane(
+                            receipt = uiState.draft,
+                            store = uiState.store,
+                            isSavedInHistory = uiState.isSavedInHistory,
+                            onSaveToHistory = { viewModel.saveCurrentDraftToHistory() },
+                            onNotify = { viewModel.showToast(it) },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                    AppTab.HISTORY -> {
+                        HistoryScreen(
+                            history = uiState.history,
+                            store = uiState.store,
+                            onLoadReceipt = { rec, openPreview ->
+                                viewModel.loadFromHistory(rec, openPreview)
+                            },
+                            onDeleteReceipt = { id -> viewModel.deleteFromHistory(id) },
+                            onCreateNew = { viewModel.createNewDraft() },
+                            onNotify = { viewModel.showToast(it) }
+                        )
+                    }
+                    AppTab.SETTINGS -> {
+                        StoreSettingsScreen(
+                            store = uiState.store,
+                            lastSavedAt = uiState.storeSavedAt,
+                            onStoreChange = { viewModel.updateStoreProfile(it) },
+                            onResetDefault = { viewModel.resetStoreProfile() }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReceiptEditorContent(
+    uiState: MainUiState,
+    viewModel: MainViewModel,
+    showMobilePreviewButton: Boolean,
+    modifier: Modifier = Modifier
+) {
+    ReceiptEditorScreen(
+        uiState = uiState,
+        showMobilePreviewButton = showMobilePreviewButton,
+        onInvoiceNumberChange = { viewModel.updateInvoiceNumber(it) },
+        onRegenerateInvoice = { viewModel.regenerateInvoiceNumber() },
+        onDateChange = { viewModel.updateDate(it) },
+        onCustomerNameChange = { viewModel.updateCustomerName(it) },
+        onCustomerPhoneChange = { viewModel.updateCustomerPhone(it) },
+        onToggleDeviceSection = { viewModel.toggleDeviceSection() },
+        onDeviceTypeChange = { value ->
+            viewModel.updateDeviceDetails { it.copy(deviceType = value) }
+        },
+        onSerialNumberChange = { value ->
+            viewModel.updateDeviceDetails { it.copy(serialNumber = value) }
+        },
+        onComplaintChange = { value ->
+            viewModel.updateDeviceDetails { it.copy(complaint = value) }
+        },
+        onAccessoriesChange = { value ->
+            viewModel.updateDeviceDetails { it.copy(accessories = value) }
+        },
+        onAddItem = { category -> viewModel.addItem(category) },
+        onUpdateItem = { id, transform -> viewModel.updateItem(id, transform) },
+        onRemoveItem = { id -> viewModel.removeItem(id) },
+        onAmountPaidChange = { paid -> viewModel.updateAmountPaid(paid) },
+        onSetFullPayment = { viewModel.setFullPayment() },
+        onPaymentMethodChange = { method -> viewModel.updatePaymentMethod(method) },
+        onPaymentStatusChange = { status -> viewModel.updatePaymentStatus(status) },
+        onNotesChange = { notes -> viewModel.updateNotes(notes) },
+        onSaveToHistory = { viewModel.saveCurrentDraftToHistory() },
+        onOpenPreview = { viewModel.selectTab(AppTab.PREVIEW) },
+        onNotify = { viewModel.showToast(it) },
+        modifier = modifier
+    )
+}
+
+@Composable
+private fun navBarItemColors() = NavigationBarItemDefaults.colors(
+    selectedIconColor = AppColors.Blue700,
+    selectedTextColor = AppColors.Blue700,
+    indicatorColor = AppColors.Blue50,
+    unselectedIconColor = AppColors.Slate600,
+    unselectedTextColor = AppColors.Slate600
+)
+
+@Composable
+private fun navRailItemColors() = NavigationRailItemDefaults.colors(
+    selectedIconColor = AppColors.Blue700,
+    selectedTextColor = AppColors.Blue700,
+    indicatorColor = AppColors.Blue50,
+    unselectedIconColor = AppColors.Slate600,
+    unselectedTextColor = AppColors.Slate600
+)

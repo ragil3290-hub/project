@@ -1,0 +1,95 @@
+package com.example.notaservis.data.model
+
+import kotlinx.serialization.Serializable
+
+@Serializable
+enum class ItemCategory(val label: String) {
+    SERVIS("Servis"),
+    PENJUALAN_PART("Penjualan Part")
+}
+
+@Serializable
+enum class PaymentStatus(val label: String) {
+    LUNAS("Lunas"),
+    DP("DP"),
+    BELUM_LUNAS("Belum Lunas")
+}
+
+@Serializable
+enum class PaymentMethod(val label: String) {
+    TUNAI("Tunai"),
+    TRANSFER("Transfer")
+}
+
+@Serializable
+data class StoreProfile(
+    val name: String = DEFAULT_NAME,
+    val tagline: String = DEFAULT_TAGLINE,
+    val address: String = DEFAULT_ADDRESS,
+    val whatsapp: String = DEFAULT_WHATSAPP,
+    val bankName: String = DEFAULT_BANK_NAME,
+    val bankAccountNumber: String = DEFAULT_BANK_ACCOUNT_NUMBER,
+    val bankAccountHolder: String = DEFAULT_BANK_ACCOUNT_HOLDER,
+    val warrantyNote: String = DEFAULT_WARRANTY,
+    val logoPath: String? = null
+) {
+    fun hasBankAccount(): Boolean {
+        return bankName.isNotBlank() || bankAccountNumber.isNotBlank() || bankAccountHolder.isNotBlank()
+    }
+
+    companion object {
+        const val DEFAULT_NAME = "Huda Instink Comp"
+        const val DEFAULT_TAGLINE = "Servis Laptop, Komputer & Printer"
+        const val DEFAULT_ADDRESS = "Jl. Merdeka No. 45, Kec. Lowokwaru, Kota Malang"
+        const val DEFAULT_WHATSAPP = "081234567890"
+        const val DEFAULT_BANK_NAME = ""
+        const val DEFAULT_BANK_ACCOUNT_NUMBER = ""
+        const val DEFAULT_BANK_ACCOUNT_HOLDER = ""
+        const val DEFAULT_WARRANTY =
+            "Garansi servis & sparepart berlaku sesuai kesepakatan nota (wajib menunjukkan nota ini saat klaim). Barang servis yang tidak diambil lebih dari 30 hari di luar tanggung jawab toko."
+
+        val Default = StoreProfile()
+    }
+}
+
+@Serializable
+data class LineItem(
+    val id: String,
+    val name: String = "",
+    val category: ItemCategory = ItemCategory.SERVIS,
+    val qty: Int = 1,
+    val unitPrice: Long = 0L
+)
+
+@Serializable
+data class DeviceDetails(
+    val deviceType: String = "",
+    val serialNumber: String = "",
+    val complaint: String = "",
+    val accessories: String = ""
+)
+
+@Serializable
+data class ReceiptRecord(
+    val id: String,
+    val invoiceNumber: String,
+    val date: String, // YYYY-MM-DD
+    val customerName: String = "",
+    val customerPhone: String = "",
+    val device: DeviceDetails = DeviceDetails(),
+    val items: List<LineItem> = emptyList(),
+    val amountPaid: Long = 0L,
+    val paymentMethod: PaymentMethod = PaymentMethod.TUNAI,
+    val paymentStatus: PaymentStatus = PaymentStatus.BELUM_LUNAS,
+    val notes: String = "",
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
+    val storeSnapshot: StoreProfile? = null
+)
+
+data class ReceiptTotals(
+    val subtotal: Long,
+    val amountPaid: Long,
+    val remainingDue: Long,
+    val changeDue: Long
+)

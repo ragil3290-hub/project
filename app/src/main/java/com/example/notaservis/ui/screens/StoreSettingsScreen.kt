@@ -28,9 +28,12 @@ import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Upload
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -62,6 +65,8 @@ import com.example.notaservis.domain.ReceiptFormatters
 import com.example.notaservis.ui.components.StoreLogoBox
 import com.example.notaservis.ui.theme.AppColors
 import com.example.notaservis.ui.theme.JetBrainsMonoFamily
+import com.example.notaservis.util.AppUpdateChecker
+import com.example.notaservis.util.AppUpdateInfo
 import com.example.notaservis.util.LogoStorage
 import kotlinx.coroutines.launch
 
@@ -69,12 +74,19 @@ import kotlinx.coroutines.launch
 fun StoreSettingsScreen(
     store: StoreProfile,
     lastSavedAt: String?,
+    checkingUpdate: Boolean,
+    availableUpdate: AppUpdateInfo?,
+    updateStatusMessage: String?,
+    updateCheckError: Boolean,
     onStoreChange: (StoreProfile) -> Unit,
     onResetDefault: () -> Unit,
+    onCheckUpdate: () -> Unit,
+    onDownloadUpdate: (AppUpdateInfo) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val installedVersion = remember(context) { AppUpdateChecker.getInstalledVersion(context) }
     var uploadingLogo by remember { mutableStateOf(false) }
     var logoError by remember { mutableStateOf<String?>(null) }
 
@@ -498,6 +510,152 @@ fun StoreSettingsScreen(
                         Icon(Icons.Default.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(4.dp))
                         Text("Reset Default", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+            }
+        }
+
+        // GitHub App Update Checker Card
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = Color.White,
+            border = BorderStroke(1.dp, AppColors.Slate200),
+            shadowElevation = 1.dp
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.SystemUpdate,
+                            contentDescription = null,
+                            tint = AppColors.Blue700,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Column {
+                            Text(
+                                text = "Pembaruan Aplikasi (GitHub)",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = AppColors.Slate900
+                            )
+                            Text(
+                                text = "Versi terpasang: v${installedVersion.versionName} (Build ${installedVersion.versionCode})",
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontFamily = JetBrainsMonoFamily
+                                ),
+                                color = AppColors.Slate500
+                            )
+                        }
+                    }
+                }
+
+                EditorTextField(
+                    label = "Repositori GitHub (owner/repo)",
+                    value = store.githubRepo,
+                    onValueChange = { onStoreChange(store.copy(githubRepo = it)) },
+                    placeholder = StoreProfile.DEFAULT_GITHUB_REPO,
+                    monospace = true,
+                    modifier = Modifier.testTag("github_repo_input")
+                )
+
+                if (!updateStatusMessage.isNullOrBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = when {
+                            updateCheckError -> AppColors.Red50
+                            availableUpdate != null -> AppColors.Blue50
+                            else -> AppColors.Emerald50
+                        },
+                        border = BorderStroke(
+                            1.dp,
+                            when {
+                                updateCheckError -> AppColors.Red200
+                                availableUpdate != null -> AppColors.Blue200
+                                else -> AppColors.Emerald200
+                            }
+                        )
+                    ) {
+                        Text(
+                            text = updateStatusMessage,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = when {
+                                updateCheckError -> AppColors.Red700
+                                availableUpdate != null -> AppColors.Blue800
+                                else -> AppColors.Emerald800
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(10.dp)
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onCheckUpdate,
+                        enabled = !checkingUpdate,
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("check_update_button"),
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, AppColors.Blue200),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = AppColors.Blue50,
+                            contentColor = AppColors.Blue700
+                        )
+                    ) {
+                        if (checkingUpdate) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = AppColors.Blue700
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Memeriksa...", style = MaterialTheme.typography.labelMedium)
+                        } else {
+                            Icon(Icons.Default.SystemUpdate, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Cek Pembaruan", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+
+                    if (availableUpdate != null) {
+                        Button(
+                            onClick = { onDownloadUpdate(availableUpdate) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("settings_download_update_button"),
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = AppColors.Blue700,
+                                contentColor = Color.White
+                            )
+                        ) {
+                            Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Unduh v${availableUpdate.latestVersionName}",
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
             }

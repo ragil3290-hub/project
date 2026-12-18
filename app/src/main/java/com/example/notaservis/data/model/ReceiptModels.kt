@@ -31,7 +31,8 @@ data class StoreProfile(
     val bankAccountNumber: String = DEFAULT_BANK_ACCOUNT_NUMBER,
     val bankAccountHolder: String = DEFAULT_BANK_ACCOUNT_HOLDER,
     val warrantyNote: String = DEFAULT_WARRANTY,
-    val logoPath: String? = null
+    val logoPath: String? = null,
+    val githubRepo: String = DEFAULT_GITHUB_REPO
 ) {
     fun hasBankAccount(): Boolean {
         return bankName.isNotBlank() || bankAccountNumber.isNotBlank() || bankAccountHolder.isNotBlank()
@@ -45,6 +46,7 @@ data class StoreProfile(
         const val DEFAULT_BANK_NAME = ""
         const val DEFAULT_BANK_ACCOUNT_NUMBER = ""
         const val DEFAULT_BANK_ACCOUNT_HOLDER = ""
+        const val DEFAULT_GITHUB_REPO = "ragil3290-hub/project"
         const val DEFAULT_WARRANTY =
             "Garansi servis & sparepart berlaku sesuai kesepakatan nota (wajib menunjukkan nota ini saat klaim). Barang servis yang tidak diambil lebih dari 30 hari di luar tanggung jawab toko."
 
@@ -92,4 +94,23 @@ data class ReceiptTotals(
     val amountPaid: Long,
     val remainingDue: Long,
     val changeDue: Long
+)
+
+@Serializable
+enum class ExpenseCategory(val label: String) {
+    SPAREPART("Modal / Sparepart"),
+    OPERASIONAL("Operasional Toko"),
+    TRANSPORT("Transport / Ongkir"),
+    LAINNYA("Lainnya")
+}
+
+@Serializable
+data class ExpenseRecord(
+    val id: String,
+    val date: String, // YYYY-MM-DD
+    val title: String,
+    val category: ExpenseCategory = ExpenseCategory.OPERASIONAL,
+    val amount: Long,
+    val notes: String = "",
+    val createdAt: Long = System.currentTimeMillis()
 )

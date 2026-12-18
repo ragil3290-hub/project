@@ -1,9 +1,12 @@
 package com.example.notaservis.ui
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.notaservis.data.model.DeviceDetails
+import com.example.notaservis.data.model.ExpenseCategory
+import com.example.notaservis.data.model.ExpenseRecord
 import com.example.notaservis.data.model.ItemCategory
 import com.example.notaservis.data.model.LineItem
 import com.example.notaservis.data.model.PaymentMethod
@@ -13,6 +16,8 @@ import com.example.notaservis.data.model.ReceiptTotals
 import com.example.notaservis.data.model.StoreProfile
 import com.example.notaservis.data.repository.ReceiptRepository
 import com.example.notaservis.domain.ReceiptFormatters
+import com.example.notaservis.util.AppUpdateChecker
+import com.example.notaservis.util.AppUpdateInfo
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,6 +39,7 @@ enum class AppTab {
     EDITOR,
     PREVIEW,
     HISTORY,
+    BOOKKEEPING,
     SETTINGS
 }
 
@@ -42,11 +48,17 @@ data class MainUiState(
     val activeTab: AppTab = AppTab.EDITOR,
     val store: StoreProfile = StoreProfile.Default,
     val history: List<ReceiptRecord> = emptyList(),
+    val expenses: List<ExpenseRecord> = emptyList(),
     val draft: ReceiptRecord = createEmptyDraft(emptyList()),
     val totals: ReceiptTotals = ReceiptTotals(0L, 0L, 0L, 0L),
     val isSavedInHistory: Boolean = false,
     val showDeviceSection: Boolean = true,
-    val storeSavedAt: String? = null
+    val storeSavedAt: String? = null,
+    val checkingUpdate: Boolean = false,
+    val availableUpdate: AppUpdateInfo? = null,
+    val updateStatusMessage: String? = null,
+    val updateCheckError: Boolean = false,
+    val showUpdateDialog: Boolean = false
 )
 
 private fun createEmptyItem(category: ItemCategory = ItemCategory.SERVIS): LineItem {
@@ -94,6 +106,7 @@ class MainViewModel(
     init {
         viewModelScope.launch {
             val initialHistory = repository.history.first()
+            val initialExpenses = repository.expenses.first()
             val initialStore = repository.storeProfile.first()
             val initialDraft = createEmptyDraft(initialHistory)
             repository.saveDraftReceipt(initialDraft)
@@ -104,6 +117,7 @@ class MainViewModel(
                     isLoading = false,
                     store = initialStore,
                     history = initialHistory,
+                    expenses = initialExpenses,
                     draft = initialDraft,
                     totals = totals,
                     isSavedInHistory = false
@@ -111,12 +125,17 @@ class MainViewModel(
             }
 
             launch {
-                combine(repository.history, repository.storeProfile) { history, store ->
-                    history to store
-                }.collect { (history, store) ->
+                combine(
+                    repository.history,
+                    repository.expenses,
+                    repository.storeProfile
+                ) { history, expenses, store ->
+                    Triple(history, expenses, store)
+                }.collect { (history, expenses, store) ->
                     _uiState.update { current ->
                         current.copy(
                             history = history,
+                            expenses = expenses,
                             store = store,
                             isSavedInHistory = history.any { it.id == current.draft.id }
                         )
@@ -138,6 +157,58 @@ class MainViewModel(
 
     fun showToast(message: String) {
         _toastEvents.tryEmit(message)
+    }
+
+    fun dismissUpdateDialog() {
+        _uiState.update { it.copy(showUpdateDialog = false) }
+    }
+
+    fun checkForAppUpdate(context: Context, silent: Boolean = false) {
+        if (_uiState.value.checkingUpdate) return
+        val appContext = context.applicationContext
+        val repoSlug = _uiState.value.store.githubRepo.ifBlank { StoreProfile.DEFAULT_GITHUB_REPO }
+
+        viewModelScope.launch {
+            if (!silent) {
+                _uiState.update {
+                    it.copy(
+                        checkingUpdate = true,
+                        updateStatusMessage = "Memeriksa rilis terbaru di GitHub...",
+                        updateCheckError = false
+                    )
+                }
+            }
+
+            val result = AppUpdateChecker.checkLatestGitHubRelease(appContext, repoSlug)
+            result.onSuccess { info ->
+                _uiState.update { current ->
+                    val statusMsg = if (info.isUpdateAvailable) {
+                        "Tersedia versi baru v${info.latestVersionName} (saat ini v${info.currentVersionName})."
+                    } else if (!silent) {
+                        "Aplikasi sudah versi terbaru (v${info.currentVersionName})."
+                    } else {
+                        current.updateStatusMessage
+                    }
+                    current.copy(
+                        checkingUpdate = false,
+                        availableUpdate = if (info.isUpdateAvailable) info else null,
+                        updateStatusMessage = statusMsg,
+                        updateCheckError = false,
+                        showUpdateDialog = if (info.isUpdateAvailable) true else current.showUpdateDialog
+                    )
+                }
+            }.onFailure { err ->
+                if (!silent) {
+                    _uiState.update {
+                        it.copy(
+                            checkingUpdate = false,
+                            updateStatusMessage = err.message ?: "Gagal memeriksa pembaruan GitHub.",
+                            updateCheckError = true
+                        )
+                    }
+                }
+            }
+        }
     }
 
     fun selectTab(tab: AppTab) {
@@ -337,6 +408,41 @@ class MainViewModel(
         viewModelScope.launch {
             repository.deleteReceiptFromHistory(id)
             showToast("Nota dihapus dari riwayat.")
+        }
+    }
+
+    fun addExpense(
+        date: String,
+        title: String,
+        category: ExpenseCategory,
+        amount: Long,
+        notes: String
+    ) {
+        val cleanTitle = title.trim()
+        if (cleanTitle.isEmpty() || amount <= 0L) {
+            showToast("Isi keterangan dan nominal pengeluaran dengan benar.")
+            return
+        }
+        val cleanDate = date.trim().ifEmpty { ReceiptFormatters.getTodayDateInput() }
+        val record = ExpenseRecord(
+            id = UUID.randomUUID().toString(),
+            date = cleanDate,
+            title = cleanTitle,
+            category = category,
+            amount = amount,
+            notes = notes.trim(),
+            createdAt = System.currentTimeMillis()
+        )
+        viewModelScope.launch {
+            repository.saveExpense(record)
+            showToast("Pengeluaran \"$cleanTitle\" berhasil dicatat.")
+        }
+    }
+
+    fun deleteExpense(id: String) {
+        viewModelScope.launch {
+            repository.deleteExpense(id)
+            showToast("Catatan pengeluaran dihapus.")
         }
     }
 

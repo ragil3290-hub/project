@@ -26,10 +26,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.NoteAdd
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.NoteAdd
 import androidx.compose.material.icons.outlined.Settings
@@ -61,11 +63,14 @@ import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -76,13 +81,16 @@ import com.example.notaservis.data.model.StoreProfile
 import com.example.notaservis.ui.AppTab
 import com.example.notaservis.ui.MainUiState
 import com.example.notaservis.ui.MainViewModel
+import com.example.notaservis.ui.components.AppUpdateDialog
 import com.example.notaservis.ui.components.ReceiptPreviewPane
 import com.example.notaservis.ui.components.StoreLogoBox
+import com.example.notaservis.ui.screens.BookkeepingScreen
 import com.example.notaservis.ui.screens.HistoryScreen
 import com.example.notaservis.ui.screens.ReceiptEditorScreen
 import com.example.notaservis.ui.screens.StoreSettingsScreen
 import com.example.notaservis.ui.theme.AppColors
 import com.example.notaservis.ui.theme.NotaServisTheme
+import com.example.notaservis.util.AppUpdateChecker
 
 class MainActivity : ComponentActivity() {
     @OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
@@ -113,14 +121,37 @@ fun NotaServisMainScreen(
     viewModel: MainViewModel,
     isWideScreen: Boolean
 ) {
+    val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    var launchUpdateChecked by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         viewModel.toastEvents.collect { message ->
             snackbarHostState.currentSnackbarData?.dismiss()
             snackbarHostState.showSnackbar(message)
         }
+    }
+
+    LaunchedEffect(uiState.isLoading) {
+        if (!uiState.isLoading && !launchUpdateChecked) {
+            launchUpdateChecked = true
+            viewModel.checkForAppUpdate(context, silent = true)
+        }
+    }
+
+    val pendingUpdate = uiState.availableUpdate
+    if (uiState.showUpdateDialog && pendingUpdate != null) {
+        AppUpdateDialog(
+            updateInfo = pendingUpdate,
+            onDismiss = { viewModel.dismissUpdateDialog() },
+            onDownloadClick = {
+                val opened = AppUpdateChecker.openUpdateUrl(context, pendingUpdate.downloadUrl)
+                if (!opened) {
+                    viewModel.showToast("Tidak dapat membuka tautan unduhan pembaruan.")
+                }
+            }
+        )
     }
 
     if (uiState.activeTab != AppTab.EDITOR) {
@@ -226,7 +257,7 @@ fun NotaServisMainScreen(
                                     contentDescription = "Buat Nota"
                                 )
                             },
-                            label = { Text("Buat Nota", maxLines = 1) },
+                            label = { Text("Buat Nota", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                             colors = navBarItemColors(),
                             modifier = Modifier.testTag("nav_editor_tab")
                         )
@@ -239,7 +270,7 @@ fun NotaServisMainScreen(
                                     contentDescription = "Pratinjau"
                                 )
                             },
-                            label = { Text("Pratinjau", maxLines = 1) },
+                            label = { Text("Pratinjau", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                             colors = navBarItemColors(),
                             modifier = Modifier.testTag("nav_preview_tab")
                         )
@@ -253,10 +284,32 @@ fun NotaServisMainScreen(
                                 )
                             },
                             label = {
-                                Text("Riwayat (${uiState.history.size})", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    "Riwayat (${uiState.history.size})",
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             },
                             colors = navBarItemColors(),
                             modifier = Modifier.testTag("nav_history_tab")
+                        )
+                        NavigationBarItem(
+                            selected = uiState.activeTab == AppTab.BOOKKEEPING,
+                            onClick = { viewModel.selectTab(AppTab.BOOKKEEPING) },
+                            icon = {
+                                Icon(
+                                    imageVector = if (uiState.activeTab == AppTab.BOOKKEEPING) {
+                                        Icons.Filled.AccountBalanceWallet
+                                    } else {
+                                        Icons.Outlined.AccountBalanceWallet
+                                    },
+                                    contentDescription = "Pembukuan"
+                                )
+                            },
+                            label = { Text("Pembukuan", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+                            colors = navBarItemColors(),
+                            modifier = Modifier.testTag("nav_bookkeeping_tab")
                         )
                         NavigationBarItem(
                             selected = uiState.activeTab == AppTab.SETTINGS,
@@ -267,7 +320,7 @@ fun NotaServisMainScreen(
                                     contentDescription = "Toko"
                                 )
                             },
-                            label = { Text("Toko", maxLines = 1) },
+                            label = { Text("Toko", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                             colors = navBarItemColors(),
                             modifier = Modifier.testTag("nav_settings_tab")
                         )
@@ -318,6 +371,22 @@ fun NotaServisMainScreen(
                             )
                         },
                         label = { Text("Riwayat (${uiState.history.size})") },
+                        colors = navRailItemColors()
+                    )
+                    NavigationRailItem(
+                        selected = uiState.activeTab == AppTab.BOOKKEEPING,
+                        onClick = { viewModel.selectTab(AppTab.BOOKKEEPING) },
+                        icon = {
+                            Icon(
+                                imageVector = if (uiState.activeTab == AppTab.BOOKKEEPING) {
+                                    Icons.Filled.AccountBalanceWallet
+                                } else {
+                                    Icons.Outlined.AccountBalanceWallet
+                                },
+                                contentDescription = "Pembukuan"
+                            )
+                        },
+                        label = { Text("Pembukuan") },
                         colors = navRailItemColors()
                     )
                     NavigationRailItem(
@@ -373,12 +442,34 @@ fun NotaServisMainScreen(
                                 onNotify = { viewModel.showToast(it) }
                             )
                         }
+                        AppTab.BOOKKEEPING -> {
+                            BookkeepingScreen(
+                                receipts = uiState.history,
+                                expenses = uiState.expenses,
+                                store = uiState.store,
+                                onAddExpense = { date, title, category, amount, notes ->
+                                    viewModel.addExpense(date, title, category, amount, notes)
+                                },
+                                onDeleteExpense = { id -> viewModel.deleteExpense(id) },
+                                onNotify = { viewModel.showToast(it) }
+                            )
+                        }
                         AppTab.SETTINGS -> {
                             StoreSettingsScreen(
                                 store = uiState.store,
                                 lastSavedAt = uiState.storeSavedAt,
+                                checkingUpdate = uiState.checkingUpdate,
+                                availableUpdate = uiState.availableUpdate,
+                                updateStatusMessage = uiState.updateStatusMessage,
+                                updateCheckError = uiState.updateCheckError,
                                 onStoreChange = { viewModel.updateStoreProfile(it) },
-                                onResetDefault = { viewModel.resetStoreProfile() }
+                                onResetDefault = { viewModel.resetStoreProfile() },
+                                onCheckUpdate = { viewModel.checkForAppUpdate(context, silent = false) },
+                                onDownloadUpdate = { info ->
+                                    if (!AppUpdateChecker.openUpdateUrl(context, info.downloadUrl)) {
+                                        viewModel.showToast("Tidak dapat membuka tautan unduhan pembaruan.")
+                                    }
+                                }
                             )
                         }
                     }
@@ -420,12 +511,34 @@ fun NotaServisMainScreen(
                             onNotify = { viewModel.showToast(it) }
                         )
                     }
+                    AppTab.BOOKKEEPING -> {
+                        BookkeepingScreen(
+                            receipts = uiState.history,
+                            expenses = uiState.expenses,
+                            store = uiState.store,
+                            onAddExpense = { date, title, category, amount, notes ->
+                                viewModel.addExpense(date, title, category, amount, notes)
+                            },
+                            onDeleteExpense = { id -> viewModel.deleteExpense(id) },
+                            onNotify = { viewModel.showToast(it) }
+                        )
+                    }
                     AppTab.SETTINGS -> {
                         StoreSettingsScreen(
                             store = uiState.store,
                             lastSavedAt = uiState.storeSavedAt,
+                            checkingUpdate = uiState.checkingUpdate,
+                            availableUpdate = uiState.availableUpdate,
+                            updateStatusMessage = uiState.updateStatusMessage,
+                            updateCheckError = uiState.updateCheckError,
                             onStoreChange = { viewModel.updateStoreProfile(it) },
-                            onResetDefault = { viewModel.resetStoreProfile() }
+                            onResetDefault = { viewModel.resetStoreProfile() },
+                            onCheckUpdate = { viewModel.checkForAppUpdate(context, silent = false) },
+                            onDownloadUpdate = { info ->
+                                if (!AppUpdateChecker.openUpdateUrl(context, info.downloadUrl)) {
+                                    viewModel.showToast("Tidak dapat membuka tautan unduhan pembaruan.")
+                                }
+                            }
                         )
                     }
                 }

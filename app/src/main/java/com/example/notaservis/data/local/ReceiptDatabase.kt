@@ -10,8 +10,13 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.notaservis.data.model.DeviceDetails
+import com.example.notaservis.data.model.ExpenseCategory
+import com.example.notaservis.data.model.ExpenseRecord
 import com.example.notaservis.data.model.LineItem
+import com.example.notaservis.data.model.PaymentMethod
 import com.example.notaservis.data.model.PaymentStatus
 import com.example.notaservis.data.model.ReceiptRecord
 import com.example.notaservis.data.model.StoreProfile
@@ -29,11 +34,23 @@ data class ReceiptEntity(
     val deviceJson: String,
     val itemsJson: String,
     val amountPaid: Long,
+    val paymentMethod: String = PaymentMethod.TUNAI.name,
     val paymentStatus: String,
     val notes: String,
     val createdAt: Long,
     val updatedAt: Long,
     val storeSnapshotJson: String?
+)
+
+@Entity(tableName = "expenses")
+data class ExpenseEntity(
+    @PrimaryKey val id: String,
+    val date: String,
+    val title: String,
+    val category: String,
+    val amount: Long,
+    val notes: String,
+    val createdAt: Long
 )
 
 @Dao
@@ -48,13 +65,51 @@ interface ReceiptDao {
     suspend fun deleteReceiptById(id: String)
 }
 
-@Database(entities = [ReceiptEntity::class], version = 1, exportSchema = false)
+@Dao
+interface ExpenseDao {
+    @Query("SELECT * FROM expenses ORDER BY date DESC, createdAt DESC")
+    fun getAllExpenses(): Flow<List<ExpenseEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertExpense(entity: ExpenseEntity)
+
+    @Query("DELETE FROM expenses WHERE id = :id")
+    suspend fun deleteExpenseById(id: String)
+}
+
+@Database(
+    entities = [ReceiptEntity::class, ExpenseEntity::class],
+    version = 2,
+    exportSchema = false
+)
 abstract class ReceiptDatabase : RoomDatabase() {
     abstract fun receiptDao(): ReceiptDao
+    abstract fun expenseDao(): ExpenseDao
 
     companion object {
         @Volatile
         private var INSTANCE: ReceiptDatabase? = null
+
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE receipts ADD COLUMN paymentMethod TEXT NOT NULL DEFAULT 'TUNAI'"
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS expenses (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        date TEXT NOT NULL,
+                        title TEXT NOT NULL,
+                        category TEXT NOT NULL,
+                        amount INTEGER NOT NULL,
+                        notes TEXT NOT NULL,
+                        createdAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
 
         fun getInstance(context: Context): ReceiptDatabase {
             return INSTANCE ?: synchronized(this) {
@@ -62,7 +117,10 @@ abstract class ReceiptDatabase : RoomDatabase() {
                     context.applicationContext,
                     ReceiptDatabase::class.java,
                     "nota_servis.db"
-                ).build().also { INSTANCE = it }
+                )
+                    .addMigrations(MIGRATION_1_2)
+                    .build()
+                    .also { INSTANCE = it }
             }
         }
     }
@@ -84,6 +142,7 @@ internal object ReceiptMapper {
             deviceJson = json.encodeToString(record.device),
             itemsJson = json.encodeToString(record.items),
             amountPaid = record.amountPaid,
+            paymentMethod = record.paymentMethod.name,
             paymentStatus = record.paymentStatus.name,
             notes = record.notes,
             createdAt = record.createdAt,
@@ -100,6 +159,10 @@ internal object ReceiptMapper {
         val items = runCatching {
             json.decodeFromString<List<LineItem>>(entity.itemsJson)
         }.getOrDefault(emptyList())
+
+        val method = runCatching {
+            PaymentMethod.valueOf(entity.paymentMethod)
+        }.getOrDefault(PaymentMethod.TUNAI)
 
         val status = runCatching {
             PaymentStatus.valueOf(entity.paymentStatus)
@@ -118,11 +181,42 @@ internal object ReceiptMapper {
             device = device,
             items = items,
             amountPaid = entity.amountPaid,
+            paymentMethod = method,
             paymentStatus = status,
             notes = entity.notes,
             createdAt = entity.createdAt,
             updatedAt = entity.updatedAt,
             storeSnapshot = snapshot
+        )
+    }
+}
+
+internal object ExpenseMapper {
+    fun toEntity(record: ExpenseRecord): ExpenseEntity {
+        return ExpenseEntity(
+            id = record.id,
+            date = record.date,
+            title = record.title,
+            category = record.category.name,
+            amount = record.amount,
+            notes = record.notes,
+            createdAt = record.createdAt
+        )
+    }
+
+    fun toDomain(entity: ExpenseEntity): ExpenseRecord {
+        val category = runCatching {
+            ExpenseCategory.valueOf(entity.category)
+        }.getOrDefault(ExpenseCategory.OPERASIONAL)
+
+        return ExpenseRecord(
+            id = entity.id,
+            date = entity.date,
+            title = entity.title,
+            category = category,
+            amount = entity.amount,
+            notes = entity.notes,
+            createdAt = entity.createdAt
         )
     }
 }

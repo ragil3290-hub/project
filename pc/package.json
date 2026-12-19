@@ -1,0 +1,57 @@
+{
+  "name": "nota-servis-pc",
+  "version": "1.0.0",
+  "description": "Nota Servis — Aplikasi Desktop Servis, Penjualan & Pembukuan Keuangan Offline",
+  "main": "main.js",
+  "author": "Nota Servis",
+  "scripts": {
+    "start": "electron .",
+    "dist:win": "electron-builder --win nsis portable"
+  },
+  "devDependencies": {
+    "electron": "^35.0.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.aistudio.notaservis.pc",
+    "productName": "Nota Servis",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "index.html",
+      "styles.css",
+      "app.js",
+      "qr.js",
+      "main.js",
+      "manifest.webmanifest",
+      "icon.png",
+      "icon-192.png",
+      "icon.svg"
+    ],
+    "win": {
+      "icon": "icon.png",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        },
+        {
+          "target": "portable",
+          "arch": ["x64"]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Nota Servis",
+      "artifactName": "NotaServis-Setup-${version}.${ext}"
+    },
+    "portable": {
+      "artifactName": "NotaServis-Portable-${version}.${ext}"
+    }
+  }
+}

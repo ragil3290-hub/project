@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Nota Servis — Versi PC Offline</title>
+  <meta name="theme-color" content="#1D4ED8" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand" id="brandHome" title="Kembali ke Buat Nota">
+        <div class="brand-logo" id="headerLogo">HI</div>
+        <div class="brand-text">
+          <div class="brand-name" id="headerStoreName">Huda Instink Comp</div>
+          <div class="brand-tagline" id="headerStoreTagline">Servis Laptop, Komputer &amp; Printer</div>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button type="button" class="btn btn-outline btn-sm" id="btnInstallPwa" style="display:none;">Instal di PC</button>
+        <button type="button" class="btn btn-primary" id="btnNewReceipt">+ Nota Baru</button>
+      </div>
+    </header>
+
+    <div class="workspace">
+      <!-- Sidebar Navigation -->
+      <nav class="sidebar" aria-label="Menu Utama">
+        <button type="button" class="nav-btn active" data-tab="editor">
+          <span>Buat Nota</span>
+        </button>
+        <button type="button" class="nav-btn" data-tab="history">
+          <span>Riwayat</span>
+          <span class="nav-badge" id="navHistoryCount">0</span>
+        </button>
+        <button type="button" class="nav-btn" data-tab="bookkeeping">
+          <span>Pembukuan</span>
+        </button>
+        <button type="button" class="nav-btn" data-tab="settings">
+          <span>Toko</span>
+        </button>
+        <div class="sidebar-footer">
+          <strong>Mode Offline PC</strong><br />
+          Data tersimpan lokal di perangkat ini tanpa butuh internet.
+        </div>
+      </nav>
+
+      <!-- Main Workspace Content -->
+      <main class="content">
+        <!-- TAB: BUAT NOTA & PRATINJAU -->
+        <section class="tab-pane active" id="tab-editor">
+          <div class="editor-grid">
+            <div class="editor-column">
+              <!-- Info Nota & Pelanggan -->
+              <div class="card">
+                <div class="card-title">
+                  <div>
+                    <h2>Informasi Nota &amp; Pelanggan</h2>
+                    <p>Nomor nota dibuat berurutan otomatis berdasarkan riwayat hari ini.</p>
+                  </div>
+                  <button type="button" class="btn btn-soft-blue btn-sm" id="btnRegenerateInvoice">Buat No. Baru</button>
+                </div>
+                <div class="form-grid">
+                  <div class="field">
+                    <label for="inputInvoiceNumber">No. Nota</label>
+                    <input type="text" id="inputInvoiceNumber" class="mono" placeholder="INV-YYYYMMDD-001" />
+                  </div>
+                  <div class="field">
+                    <label for="inputDate">Tanggal</label>
+                    <input type="date" id="inputDate" />
+                  </div>
+                  <div class="field">
+                    <label for="inputCustomerName">Nama Pelanggan</label>
+                    <input type="text" id="inputCustomerName" placeholder="Contoh: Budi Santoso" />
+                  </div>
+                  <div class="field">
+                    <label for="inputCustomerPhone">No. HP / WhatsApp</label>
+                    <input type="tel" id="inputCustomerPhone" class="mono" placeholder="081234567890" />
+                  </div>
+                </div>
+              </div>
+
+              <!-- Detail Perangkat -->
+              <div class="card">
+                <div class="card-title">
+                  <div>
+                    <h2>Detail Perangkat Servis (Opsional)</h2>
+                    <p>Kosongkan jika transaksi hanya berupa penjualan sparepart.</p>
+                  </div>
+                  <button type="button" class="btn btn-outline btn-sm" id="btnToggleDevice">Sembunyikan</button>
+                </div>
+                <div id="deviceFieldsWrap" class="form-grid">
+                  <div class="field">
+                    <label for="inputDeviceType">Tipe Perangkat</label>
+                    <input type="text" id="inputDeviceType" placeholder="Laptop Asus / PC / Printer Epson" />
+                  </div>
+                  <div class="field">
+                    <label for="inputSerialNumber">Nomor Seri (SN)</label>
+                    <input type="text" id="inputSerialNumber" class="mono" placeholder="Opsional" />
+                  </div>
+                  <div class="field col-span-2">
+                    <label for="inputComplaint">Keluhan Awal</label>
+                    <textarea id="inputComplaint" placeholder="Contoh: Mati total, keyboard error, tinta macet"></textarea>
+                  </div>
+                  <div class="field col-span-2">
+                    <label for="inputAccessories">Kelengkapan</label>
+                    <input type="text" id="inputAccessories" placeholder="Contoh: Unit + Charger + Tas" />
+                  </div>
+                </div>
+              </div>
+
+              <!-- Item & Jasa -->
+              <div class="card">
+                <div class="card-title">
+                  <div>
+                    <h2>Rincian Item &amp; Jasa</h2>
+                    <p>Pisahkan kategori Servis dan Penjualan Part agar pembukuan otomatis akurat.</p>
+                  </div>
+                  <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                    <button type="button" class="btn btn-soft-blue btn-sm" id="btnAddServis">+ Jasa Servis</button>
+                    <button type="button" class="btn btn-soft-green btn-sm" id="btnAddPart">+ Sparepart</button>
+                  </div>
+                </div>
+                <div id="itemsContainer"></div>
+              </div>
+
+              <!-- Pembayaran & Catatan -->
+              <div class="card">
+                <div class="card-title">
+                  <div>
+                    <h2>Pembayaran &amp; Catatan</h2>
+                    <p>Jika memilih Transfer, rekening toko otomatis tampil pada nota cetak.</p>
+                  </div>
+                  <button type="button" class="btn btn-soft-green btn-sm" id="btnFullPay">Bayar Penuh</button>
+                </div>
+                <div class="form-grid">
+                  <div class="field">
+                    <label>Metode Pembayaran</label>
+                    <div class="segmented" id="paymentMethodGroup">
+                      <button type="button" class="seg-btn active" data-method="TUNAI">Tunai</button>
+                      <button type="button" class="seg-btn" data-method="TRANSFER">Transfer</button>
+                    </div>
+                  </div>
+                  <div class="field">
+                    <label>Status Pembayaran</label>
+                    <div class="segmented" id="paymentStatusGroup">
+                      <button type="button" class="seg-btn" data-status="LUNAS">Lunas</button>
+                      <button type="button" class="seg-btn" data-status="DP">DP</button>
+                      <button type="button" class="seg-btn active" data-status="BELUM_LUNAS">Belum Lunas</button>
+                    </div>
+                  </div>
+                  <div class="field">
+                    <label for="inputAmountPaid">Dibayar / DP (Rp)</label>
+                    <input type="number" id="inputAmountPaid" class="mono" min="0" step="1000" placeholder="0" />
+                  </div>
+                  <div class="field">
+                    <label>Total Tagihan</label>
+                    <input type="text" id="displaySubtotal" class="mono" readonly style="font-weight:800; background:var(--blue-50); color:var(--blue-800);" />
+                  </div>
+                  <div class="field col-span-2">
+                    <label for="inputNotes">Catatan Tambahan (Opsional)</label>
+                    <textarea id="inputNotes" placeholder="Contoh: Garansi berlaku 30 hari untuk kerusakan yang sama"></textarea>
+                  </div>
+                </div>
+                <div style="display:flex; gap:10px; margin-top:14px; flex-wrap:wrap;">
+                  <button type="button" class="btn btn-primary" id="btnSaveHistory">Simpan ke Riwayat</button>
+                  <button type="button" class="btn btn-outline" id="btnResetDraft">Kosongkan Form</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Live Receipt Preview Column -->
+            <div class="preview-column">
+              <div class="preview-actions no-print">
+                <button type="button" class="btn btn-primary" id="btnPrintReceipt">Cetak / PDF</button>
+                <button type="button" class="btn btn-success" id="btnShareWhatsApp">Kirim WhatsApp</button>
+                <button type="button" class="btn btn-outline" id="btnDownloadPng">Simpan PNG</button>
+                <button type="button" class="btn btn-outline" id="btnDownloadJpg">Simpan JPG</button>
+                <button type="button" class="btn btn-soft-blue" id="btnCopyWaText" style="grid-column: span 2;">Salin Teks Nota WhatsApp</button>
+              </div>
+              <div class="receipt-desk">
+                <div id="receiptPreview" class="receipt-paper"></div>
+                <div class="sawtooth"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB: RIWAYAT -->
+        <section class="tab-pane" id="tab-history">
+          <div class="hero-banner">
+            <div class="hero-top">
+              <div>
+                <div class="hero-kicker">Ringkasan Transaksi</div>
+                <div class="hero-value" id="historyTotalBilling">Rp 0</div>
+                <div class="hero-sub" id="historySummarySub">0 nota tersimpan</div>
+              </div>
+              <div class="hero-actions">
+                <button type="button" class="btn btn-success" id="btnHistoryNew">+ Buat Nota</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="stats-grid" style="grid-template-columns: repeat(2, minmax(0, 1fr));">
+            <div class="stat-card">
+              <div class="stat-label">Dana Diterima</div>
+              <div class="stat-value text-green" id="historyCollected">Rp 0</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-label">Sisa Belum Lunas</div>
+              <div class="stat-value text-red" id="historyRemaining">Rp 0</div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="form-grid" style="align-items:center;">
+              <div class="field">
+                <label for="historySearch">Cari Riwayat</label>
+                <input type="text" id="historySearch" placeholder="Cari nama, no. nota, HP, atau tipe unit..." />
+              </div>
+              <div class="field">
+                <label>Filter Status</label>
+                <div class="segmented" id="historyStatusGroup">
+                  <button type="button" class="seg-btn active" data-filter="ALL">Semua</button>
+                  <button type="button" class="seg-btn" data-filter="LUNAS">Lunas</button>
+                  <button type="button" class="seg-btn" data-filter="DP">DP</button>
+                  <button type="button" class="seg-btn" data-filter="BELUM_LUNAS">Belum Lunas</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div id="historyList" class="history-list"></div>
+        </section>
+
+        <!-- TAB: PEMBUKUAN & LAPORAN KEUANGAN -->
+        <section class="tab-pane" id="tab-bookkeeping">
+          <div class="hero-banner">
+            <div class="hero-top">
+              <div>
+                <div class="hero-kicker">Pembukuan &amp; Laporan Keuangan</div>
+                <div class="hero-value" id="bkNetIncome">Rp 0</div>
+                <div class="hero-sub" id="bkNetSub">Pendapatan Bersih (Omzet Rp 0)</div>
+              </div>
+              <div class="hero-actions">
+                <button type="button" class="btn btn-success" id="btnOpenExportExcel">Export ke Excel</button>
+                <button type="button" class="btn btn-outline" id="btnOpenAddExpense" style="background:rgba(255,255,255,0.1); color:#fff; border-color:rgba(255,255,255,0.35);">+ Pengeluaran</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="stats-grid">
+            <div class="stat-card">
+              <div class="stat-label">Pemasukan Servis</div>
+              <div class="stat-value text-blue" id="bkServiceIncome">Rp 0</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-label">Pemasukan Penjualan</div>
+              <div class="stat-value text-green" id="bkSalesIncome">Rp 0</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-label">Pengeluaran / Modal</div>
+              <div class="stat-value text-amber" id="bkTotalExpense">Rp 0</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-label">Omzet Keseluruhan</div>
+              <div class="stat-value text-slate" id="bkGrossTurnover">Rp 0</div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-title">
+              <div>
+                <h2>Filter Laporan</h2>
+                <p>Filter rentang tanggal, kategori transaksi, serta nama atau nomor HP pelanggan.</p>
+              </div>
+              <div class="segmented" id="bkPresetGroup">
+                <button type="button" class="seg-btn active" data-preset="ALL">Semua Waktu</button>
+                <button type="button" class="seg-btn" data-preset="TODAY">Hari Ini</button>
+                <button type="button" class="seg-btn" data-preset="7D">7 Hari</button>
+                <button type="button" class="seg-btn" data-preset="MONTH">Bulan Ini</button>
+              </div>
+            </div>
+            <div class="form-grid-3">
+              <div class="field">
+                <label for="bkStartDate">Dari Tanggal</label>
+                <input type="date" id="bkStartDate" />
+              </div>
+              <div class="field">
+                <label for="bkEndDate">Sampai Tanggal</label>
+                <input type="date" id="bkEndDate" />
+              </div>
+              <div class="field">
+                <label for="bkQuery">Nama / No. HP / No. Nota</label>
+                <input type="text" id="bkQuery" placeholder="Cari pelanggan..." />
+              </div>
+            </div>
+            <div style="margin-top:12px;">
+              <div class="segmented" id="bkCategoryGroup">
+                <button type="button" class="seg-btn active" data-cat="ALL">Semua</button>
+                <button type="button" class="seg-btn" data-cat="SERVIS_ONLY">Servis Saja</button>
+                <button type="button" class="seg-btn" data-cat="PENJUALAN_ONLY">Penjualan Saja</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-title">
+              <div>
+                <h2>Tabel Rincian Transaksi</h2>
+                <p id="bkRowCountLabel">0 transaksi ditampilkan</p>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table" id="bkTransactionsTable">
+                <thead>
+                  <tr>
+                    <th>Tanggal</th>
+                    <th>No. Nota</th>
+                    <th>Nama Pelanggan</th>
+                    <th>Jenis Transaksi</th>
+                    <th>Rincian Item / Keluhan</th>
+                    <th>Metode</th>
+                    <th>Status</th>
+                    <th class="right">Total Nominal</th>
+                  </tr>
+                </thead>
+                <tbody id="bkTableBody"></tbody>
+                <tfoot id="bkTableFoot"></tfoot>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-title">
+              <div>
+                <h2>Pengeluaran Operasional / Modal</h2>
+                <p id="bkExpenseCountLabel">0 catatan pengeluaran</p>
+              </div>
+              <button type="button" class="btn btn-soft-amber btn-sm" id="btnAddExpenseSecondary">+ Catat Pengeluaran</button>
+            </div>
+            <div id="bkExpensesContainer"></div>
+          </div>
+        </section>
+
+        <!-- TAB: PENGATURAN TOKO -->
+        <section class="tab-pane" id="tab-settings">
+          <div class="card">
+            <div class="card-title">
+              <div>
+                <h2>Identitas Toko &amp; Garansi</h2>
+                <p>Perubahan tersimpan otomatis dan langsung tampil di header serta nota cetak.</p>
+              </div>
+              <button type="button" class="btn btn-outline btn-sm" id="btnResetStore">Reset Default</button>
+            </div>
+
+            <div class="form-grid">
+              <div class="field col-span-2">
+                <label>Logo Toko</label>
+                <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
+                  <div class="brand-logo" id="settingsLogoPreview" style="width:64px; height:64px;">HI</div>
+                  <input type="file" id="inputLogoFile" accept="image/*" style="max-width:260px;" />
+                  <button type="button" class="btn btn-ghost-danger btn-sm" id="btnRemoveLogo">Hapus Logo</button>
+                </div>
+              </div>
+              <div class="field">
+                <label for="storeName">Nama Toko</label>
+                <input type="text" id="storeName" />
+              </div>
+              <div class="field">
+                <label for="storeTagline">Slogan / Keterangan Usaha</label>
+                <input type="text" id="storeTagline" placeholder="Servis Laptop, Komputer & Printer" />
+              </div>
+              <div class="field col-span-2">
+                <label for="storeAddress">Alamat Toko</label>
+                <input type="text" id="storeAddress" />
+              </div>
+              <div class="field">
+                <label for="storeWhatsapp">No. WhatsApp Toko</label>
+                <input type="tel" id="storeWhatsapp" class="mono" />
+              </div>
+              <div class="field">
+                <label for="storeBankName">Nama Bank</label>
+                <input type="text" id="storeBankName" placeholder="Contoh: BCA / BRI / Mandiri" />
+              </div>
+              <div class="field">
+                <label for="storeBankNumber">Nomor Rekening</label>
+                <input type="text" id="storeBankNumber" class="mono" placeholder="Contoh: 1234567890" />
+              </div>
+              <div class="field">
+                <label for="storeBankHolder">Atas Nama Rekening</label>
+                <input type="text" id="storeBankHolder" placeholder="Nama pemilik rekening" />
+              </div>
+              <div class="field col-span-2">
+                <label for="storeWarranty">Catatan Garansi Nota</label>
+                <textarea id="storeWarranty"></textarea>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-title">
+              <div>
+                <h2>Backup &amp; Restore Data PC</h2>
+                <p>Simpan salinan seluruh riwayat transaksi, pengeluaran, dan pengaturan toko ke file JSON.</p>
+              </div>
+            </div>
+            <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+              <button type="button" class="btn btn-primary" id="btnBackupJson">Download Backup (.json)</button>
+              <label class="btn btn-outline" style="cursor:pointer;">
+                Import / Restore (.json)
+                <input type="file" id="inputRestoreJson" accept=".json,application/json" style="display:none;" />
+              </label>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- MODAL: TAMBAH PENGELUARAN -->
+  <div class="modal-backdrop" id="expenseModal">
+    <div class="modal">
+      <h3>Catat Pengeluaran Toko</h3>
+      <p style="margin:0 0 14px; font-size:12.5px; color:var(--slate-600);">Catat pembelian sparepart, perlengkapan (lakban, bensin), atau operasional harian.</p>
+      <div class="form-grid">
+        <div class="field">
+          <label for="expDate">Tanggal</label>
+          <input type="date" id="expDate" />
+        </div>
+        <div class="field">
+          <label for="expCategory">Kategori</label>
+          <select id="expCategory">
+            <option value="SPAREPART">Modal / Sparepart</option>
+            <option value="OPERASIONAL">Operasional Toko</option>
+            <option value="TRANSPORT">Transport / Ongkir</option>
+            <option value="LAINNYA">Lainnya</option>
+          </select>
+        </div>
+        <div class="field col-span-2">
+          <label for="expTitle">Keterangan Pengeluaran</label>
+          <input type="text" id="expTitle" placeholder="Contoh: Beli SSD, lakban, bensin" />
+        </div>
+        <div class="field col-span-2">
+          <label for="expAmount">Nominal (Rp)</label>
+          <input type="number" id="expAmount" class="mono" min="0" step="1000" placeholder="50000" />
+        </div>
+        <div class="field col-span-2">
+          <label for="expNotes">Catatan (Opsional)</label>
+          <input type="text" id="expNotes" placeholder="Supplier atau nomor bon" />
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-outline" id="btnCloseExpenseModal">Batal</button>
+        <button type="button" class="btn btn-primary" id="btnSaveExpense">Simpan Pengeluaran</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: EXPORT EXCEL -->
+  <div class="modal-backdrop" id="exportModal">
+    <div class="modal">
+      <h3>Export Pembukuan ke Excel</h3>
+      <p id="exportModalDesc" style="margin:0 0 14px; font-size:12.5px; color:var(--slate-600);"></p>
+      <div style="display:grid; gap:10px;">
+        <button type="button" class="btn btn-soft-green" id="btnDoExportXls" style="justify-content:flex-start; padding:12px 14px;">
+          <div style="text-align:left;">
+            <div>Format Excel (.xls)</div>
+            <div style="font-size:11.5px; font-weight:500;">Tabel rapi dengan header &amp; baris TOTAL otomatis (100% offline)</div>
+          </div>
+        </button>
+        <button type="button" class="btn btn-soft-blue" id="btnDoExportCsv" style="justify-content:flex-start; padding:12px 14px;">
+          <div style="text-align:left;">
+            <div>Format CSV Excel (.csv)</div>
+            <div style="font-size:11.5px; font-weight:500;">Pemisah titik koma (;) agar rapi di Excel Indonesia</div>
+          </div>
+        </button>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-outline" id="btnCloseExportModal">Tutup</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script src="./qr.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

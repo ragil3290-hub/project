@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1D4ED8" />
+      <stop offset="100%" stop-color="#0F172A" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)" />
+  <!-- Receipt Card -->
+  <path d="M132 108C132 96.9543 140.954 88 152 88H360C371.046 88 380 96.9543 380 108V412L346 392L312 412L278 392L256 405L234 392L200 412L166 392L132 412V108Z" fill="#FFFFFF" />
+  <!-- Top Accent inside Receipt -->
+  <path d="M132 108C132 96.9543 140.954 88 152 88H360C371.046 88 380 96.9543 380 108V122H132V108Z" fill="#3B82F6" />
+  <!-- Laptop / Header Mark -->
+  <rect x="166" y="152" width="110" height="18" rx="6" fill="#0F172A" />
+  <rect x="166" y="182" width="76" height="12" rx="6" fill="#64748B" />
+  <!-- Divider -->
+  <rect x="166" y="214" width="180" height="4" rx="2" fill="#E2E8F0" />
+  <!-- Line Items -->
+  <rect x="166" y="238" width="120" height="14" rx="5" fill="#1E293B" />
+  <rect x="302" y="238" width="44" height="14" rx="5" fill="#1D4ED8" />
+  <rect x="166" y="270" width="102" height="14" rx="5" fill="#475569" />
+  <rect x="302" y="270" width="44" height="14" rx="5" fill="#1D4ED8" />
+  <rect x="166" y="302" width="136" height="14" rx="5" fill="#475569" />
+  <rect x="302" y="302" width="44" height="14" rx="5" fill="#1D4ED8" />
+  <!-- Checkmark Badge -->
+  <circle cx="356" cy="348" r="48" fill="#059669" />
+  <circle cx="356" cy="348" r="44" stroke="#FFFFFF" stroke-width="6" />
+  <path d="M336 348L350 362L378 334" stroke="#FFFFFF" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" />
+</svg>

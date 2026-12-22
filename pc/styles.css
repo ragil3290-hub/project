@@ -193,6 +193,24 @@ html, body {
   color: var(--blue-800);
 }
 
+.nav-icon-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.mobile-only-nav,
+.mobile-history-count,
+.mobile-apk-hero,
+.mobile-only-text {
+  display: none;
+}
+
+.desktop-only-text {
+  display: block;
+}
+
 .sidebar-footer {
   margin-top: auto;
   padding: 12px 10px 4px;
@@ -941,23 +959,180 @@ textarea {
 }
 
 @media (max-width: 780px) {
+  /* Android APK-matched layout */
+  .topbar {
+    padding: 8px 12px;
+    gap: 8px;
+  }
+  .brand {
+    gap: 10px;
+  }
+  .brand-logo {
+    width: 38px;
+    height: 38px;
+  }
+  .brand-name {
+    font-size: 15px;
+  }
+  .brand-tagline {
+    font-size: 11px;
+  }
+  .topbar-actions {
+    gap: 6px;
+  }
+  #btnTopbarSyncStatus {
+    padding: 6px 8px;
+    font-size: 11px;
+    max-width: 82px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  #btnNewReceipt {
+    padding: 8px 12px;
+    font-size: 12px;
+    border-radius: 12px;
+  }
   .workspace {
     flex-direction: column;
   }
+  .content {
+    padding: 12px 12px calc(86px + env(safe-area-inset-bottom, 0px));
+  }
+  .desktop-only-text {
+    display: none !important;
+  }
+  .mobile-only-text {
+    display: block !important;
+  }
+  .mobile-apk-hero {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 16px;
+    margin-bottom: 14px;
+    border-radius: 18px;
+    background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 58%, #1d4ed8 100%);
+    color: #ffffff;
+    box-shadow: 0 3px 10px rgba(15, 23, 42, 0.16);
+  }
+  .mobile-hero-logo {
+    width: 46px;
+    height: 46px;
+    background: rgba(255, 255, 255, 0.96);
+    border-color: rgba(255, 255, 255, 0.35);
+    flex-shrink: 0;
+  }
+  .mobile-hero-meta {
+    min-width: 0;
+  }
+  .mobile-hero-name {
+    font-size: 16px;
+    font-weight: 800;
+    color: #ffffff;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .mobile-hero-tagline {
+    font-size: 12px;
+    font-weight: 600;
+    color: #38bdf8;
+    margin-top: 2px;
+  }
+  .mobile-hero-wa {
+    font-size: 11.5px;
+    color: rgba(255, 255, 255, 0.88);
+    margin-top: 3px;
+    font-family: var(--mono);
+  }
+
+  /* Fixed Material 3 Bottom Navigation Bar (5 tabs matching MainActivity.kt) */
   .sidebar {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 60;
     width: 100%;
     flex-direction: row;
-    overflow-x: auto;
+    align-items: stretch;
+    justify-content: space-around;
+    gap: 2px;
     border-right: none;
-    border-bottom: 1px solid var(--slate-200);
-    padding: 8px;
+    border-bottom: none;
+    border-top: 1px solid var(--slate-200);
+    padding: 6px 4px calc(6px + env(safe-area-inset-bottom, 0px));
+    background: #ffffff;
+    box-shadow: 0 -2px 10px rgba(15, 23, 42, 0.06);
+    overflow: visible;
   }
-  .sidebar-footer {
+  .sidebar-footer,
+  .sidebar .nav-badge {
+    display: none !important;
+  }
+  .mobile-only-nav {
+    display: flex !important;
+  }
+  .mobile-history-count {
+    display: inline;
+  }
+  .sidebar .nav-btn {
+    flex: 1 1 0;
+    min-width: 0;
+    width: auto;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    padding: 4px 2px;
+    border: none;
+    background: transparent !important;
+    color: var(--slate-600);
+    font-size: 10.5px;
+    font-weight: 600;
+    text-align: center;
+    border-radius: 10px;
+  }
+  .sidebar .nav-btn .nav-icon-wrap {
+    width: 48px;
+    height: 30px;
+    border-radius: 999px;
+    transition: background 0.15s, color 0.15s;
+  }
+  .sidebar .nav-btn.active {
+    color: var(--blue-700);
+  }
+  .sidebar .nav-btn.active .nav-icon-wrap {
+    background: var(--blue-50);
+    color: var(--blue-700);
+  }
+  .sidebar .nav-btn .nav-label {
+    display: block;
+    max-width: 100%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* Split Buat Nota vs Pratinjau into separate screens on mobile like Android APK */
+  body[data-active-tab="editor"] #tab-editor .preview-column {
     display: none;
   }
-  .nav-btn {
-    width: auto;
-    white-space: nowrap;
+  body[data-active-tab="preview"] #tab-editor .editor-column {
+    display: none;
+  }
+  body[data-active-tab="preview"] #tab-editor .preview-column {
+    display: block;
+  }
+
+  .card {
+    padding: 14px;
+    border-radius: 16px;
+    margin-bottom: 12px;
+  }
+  .card-title {
+    flex-wrap: wrap;
   }
   .form-grid, .form-grid-3 {
     grid-template-columns: 1fr;
@@ -968,6 +1143,9 @@ textarea {
   }
   .receipt-bottom {
     grid-template-columns: 1fr;
+  }
+  .toast {
+    bottom: calc(82px + env(safe-area-inset-bottom, 0px));
   }
 }
 

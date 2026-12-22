@@ -334,11 +334,13 @@
   }
 
   function switchTab(tab) {
+    document.body.dataset.activeTab = tab;
     document.querySelectorAll('.nav-btn').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.tab === tab);
     });
+    const paneTarget = tab === 'preview' ? 'editor' : tab;
     document.querySelectorAll('.tab-pane').forEach((pane) => {
-      pane.classList.toggle('active', pane.id === `tab-${tab}`);
+      pane.classList.toggle('active', pane.id === `tab-${paneTarget}`);
     });
     if (tab === 'history') renderHistory();
     if (tab === 'bookkeeping') renderBookkeeping();
@@ -347,10 +349,28 @@
 
   function renderHeader() {
     const name = (store.name || DEFAULT_STORE.name).trim();
+    const tagline = (store.tagline || '').trim();
+    const whatsapp = (store.whatsapp || '').trim();
     document.getElementById('headerStoreName').textContent = name;
-    document.getElementById('headerStoreTagline').textContent = (store.tagline || '').trim();
+    document.getElementById('headerStoreTagline').textContent = tagline;
     renderLogoInto(document.getElementById('headerLogo'), store);
     document.getElementById('navHistoryCount').textContent = String(history.length);
+    const mobileCount = document.getElementById('mobileHistoryCount');
+    if (mobileCount) mobileCount.textContent = ` (${history.length})`;
+
+    const heroName = document.getElementById('mobileHeroName');
+    if (heroName) heroName.textContent = name;
+    const heroTag = document.getElementById('mobileHeroTagline');
+    if (heroTag) {
+      heroTag.textContent = tagline;
+      heroTag.style.display = tagline ? '' : 'none';
+    }
+    const heroWa = document.getElementById('mobileHeroWa');
+    if (heroWa) {
+      heroWa.textContent = whatsapp ? `WA ${whatsapp}` : '';
+      heroWa.style.display = whatsapp ? '' : 'none';
+    }
+    renderLogoInto(document.getElementById('mobileHeroLogo'), store);
   }
 
   function renderEditorFields() {
@@ -2176,6 +2196,7 @@ ${expTableHtml}
   }
 
   // Boot
+  document.body.dataset.activeTab = 'editor';
   renderHeader();
   renderSettingsForm();
   renderEditorFields();

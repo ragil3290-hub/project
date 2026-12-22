@@ -1,9 +1,10 @@
-const CACHE_NAME = 'nota-servis-pc-v1';
+const CACHE_NAME = 'nota-servis-pc-v3';
 const ASSETS = [
   './',
   './index.html',
   './styles.css',
   './qr.js',
+  './sync.js',
   './app.js',
   './manifest.webmanifest',
   './icon.svg',

@@ -1,0 +1,139 @@
+{
+  "entities": {
+    "Receipt": {
+      "title": "Receipt",
+      "description": "Service and sparepart sales receipt record synchronized per Google account.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "description": "Firebase Auth UID of the owning user." },
+        "invoiceNumber": { "type": "string", "description": "Human-readable invoice code." },
+        "date": { "type": "string", "description": "Transaction date formatted as YYYY-MM-DD." },
+        "customerName": { "type": "string", "description": "Customer display name." },
+        "customerPhone": { "type": "string", "description": "Customer phone or WhatsApp number." },
+        "device": {
+          "type": "object",
+          "description": "Serviced device metadata.",
+          "properties": {
+            "deviceType": { "type": "string" },
+            "serialNumber": { "type": "string" },
+            "complaint": { "type": "string" },
+            "accessories": { "type": "string" }
+          }
+        },
+        "items": {
+          "type": "array",
+          "description": "Bounded list of service and sparepart line items (max 100).",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string" },
+              "name": { "type": "string" },
+              "category": { "type": "string", "enum": ["SERVIS", "PENJUALAN_PART"] },
+              "qty": { "type": "integer" },
+              "unitPrice": { "type": "integer" }
+            }
+          }
+        },
+        "amountPaid": { "type": "integer", "description": "Amount paid in IDR." },
+        "paymentMethod": { "type": "string", "enum": ["TUNAI", "TRANSFER"] },
+        "paymentStatus": { "type": "string", "enum": ["LUNAS", "DP", "BELUM_LUNAS"] },
+        "notes": { "type": "string", "description": "Additional receipt notes." },
+        "clientUpdatedAt": { "type": "integer", "description": "Client epoch ms timestamp for offline merge ordering." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "invoiceNumber",
+        "date",
+        "customerName",
+        "customerPhone",
+        "device",
+        "items",
+        "amountPaid",
+        "paymentMethod",
+        "paymentStatus",
+        "notes",
+        "clientUpdatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Expense": {
+      "title": "Expense",
+      "description": "Operational or sparepart expense record synchronized per Google account.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "date": { "type": "string" },
+        "title": { "type": "string" },
+        "category": { "type": "string", "enum": ["SPAREPART", "OPERASIONAL", "TRANSPORT", "LAINNYA"] },
+        "amount": { "type": "integer" },
+        "notes": { "type": "string" },
+        "clientCreatedAt": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "date",
+        "title",
+        "category",
+        "amount",
+        "notes",
+        "clientCreatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StoreSetting": {
+      "title": "StoreSetting",
+      "description": "Synchronized store identity, bank account, warranty note, and update repository.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "name": { "type": "string" },
+        "tagline": { "type": "string" },
+        "address": { "type": "string" },
+        "whatsapp": { "type": "string" },
+        "bankName": { "type": "string" },
+        "bankAccountNumber": { "type": "string" },
+        "bankAccountHolder": { "type": "string" },
+        "warrantyNote": { "type": "string" },
+        "githubRepo": { "type": "string" },
+        "clientUpdatedAt": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "tagline",
+        "address",
+        "whatsapp",
+        "bankName",
+        "bankAccountNumber",
+        "bankAccountHolder",
+        "warrantyNote",
+        "githubRepo",
+        "clientUpdatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/receipts/{receiptId}": {
+      "schema": { "$ref": "#/entities/Receipt" },
+      "description": "Receipts owned strictly by userId."
+    },
+    "/users/{userId}/expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/Expense" },
+      "description": "Expenses owned strictly by userId."
+    },
+    "/users/{userId}/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/StoreSetting" },
+      "description": "Store profile settings document ('store') owned strictly by userId."
+    }
+  }
+}

@@ -22,6 +22,8 @@
       "index.html",
       "styles.css",
       "app.js",
+      "sync.js",
+      "preload.js",
       "qr.js",
       "main.js",
       "manifest.webmanifest",

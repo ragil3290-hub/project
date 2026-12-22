@@ -4,6 +4,7 @@
 
   const STORAGE_KEYS = {
     store: 'notaservis_pc_store_v1',
+    storeUpdatedAt: 'notaservis_pc_store_updated_at_v1',
     history: 'notaservis_pc_history_v1',
     expenses: 'notaservis_pc_expenses_v1'
   };
@@ -11,12 +12,13 @@
   const DEFAULT_STORE = {
     name: 'Huda Instink Comp',
     tagline: 'Servis Laptop, Komputer & Printer',
-    address: 'Jl. Merdeka No. 45, Kec. Lowokwaru, Kota Malang',
-    whatsapp: '081234567890',
+    address: 'Dsn. Jati RT.001 RW.002 Ngampel Ngusikan Jombang',
+    whatsapp: '081359296780',
     bankName: '',
     bankAccountNumber: '',
     bankAccountHolder: '',
     warrantyNote: 'Garansi servis & sparepart berlaku sesuai kesepakatan nota (wajib menunjukkan nota ini saat klaim). Barang servis yang tidak diambil lebih dari 30 hari di luar tanggung jawab toko.',
+    githubRepo: 'ragil3290-hub/project',
     logoDataUrl: ''
   };
 
@@ -40,6 +42,7 @@
 
   // State
   let store = loadJson(STORAGE_KEYS.store, Object.assign({}, DEFAULT_STORE));
+  let storeUpdatedAt = Number(loadJson(STORAGE_KEYS.storeUpdatedAt, 0)) || 0;
   let history = loadJson(STORAGE_KEYS.history, []);
   let expenses = loadJson(STORAGE_KEYS.expenses, []);
   let draft = createEmptyDraft();
@@ -956,6 +959,7 @@
         if (!confirm(`Hapus nota ${rec.invoiceNumber}?`)) return;
         history = history.filter((r) => r.id !== id);
         saveJson(STORAGE_KEYS.history, history);
+        if (window.NotaServisSync) window.NotaServisSync.deleteReceipt(id);
         if (draft.id === id) isSavedInHistory = false;
         renderHeader();
         renderHistory();
@@ -1141,6 +1145,7 @@
           if (!id || !confirm('Hapus catatan pengeluaran ini?')) return;
           expenses = expenses.filter((e) => e.id !== id);
           saveJson(STORAGE_KEYS.expenses, expenses);
+          if (window.NotaServisSync) window.NotaServisSync.deleteExpense(id);
           renderBookkeeping();
           showToast('Catatan pengeluaran dihapus.');
         });
@@ -1282,6 +1287,8 @@ ${expTableHtml}
     document.getElementById('storeBankNumber').value = store.bankAccountNumber || '';
     document.getElementById('storeBankHolder').value = store.bankAccountHolder || '';
     document.getElementById('storeWarranty').value = store.warrantyNote || '';
+    const repoInput = document.getElementById('storeGithubRepo');
+    if (repoInput) repoInput.value = store.githubRepo || DEFAULT_STORE.githubRepo;
     renderLogoInto(document.getElementById('settingsLogoPreview'), store);
   }
 
@@ -1431,6 +1438,7 @@ ${expTableHtml}
       if (idx >= 0) history[idx] = copy;
       else history.unshift(copy);
       saveJson(STORAGE_KEYS.history, history);
+      if (window.NotaServisSync) window.NotaServisSync.pushReceipt(copy);
       isSavedInHistory = true;
       renderHeader();
       renderEditorFields();
@@ -1498,7 +1506,7 @@ ${expTableHtml}
       const title = document.getElementById('expTitle').value.trim();
       const amount = Math.max(0, parseInt(document.getElementById('expAmount').value || '0', 10) || 0);
       if (!title || amount <= 0) return showToast('Isi keterangan dan nominal pengeluaran dengan benar.');
-      expenses.unshift({
+      const newExpense = {
         id: uuid(),
         date: document.getElementById('expDate').value || todayIso(),
         title,
@@ -1506,8 +1514,10 @@ ${expTableHtml}
         amount,
         notes: document.getElementById('expNotes').value.trim(),
         createdAt: Date.now()
-      });
+      };
+      expenses.unshift(newExpense);
       saveJson(STORAGE_KEYS.expenses, expenses);
+      if (window.NotaServisSync) window.NotaServisSync.pushExpense(newExpense);
       expModal.classList.remove('open');
       renderBookkeeping();
       showToast(`Pengeluaran "${title}" dicatat.`);
@@ -1534,12 +1544,16 @@ ${expTableHtml}
       ['storeBankName', 'bankName'],
       ['storeBankNumber', 'bankAccountNumber'],
       ['storeBankHolder', 'bankAccountHolder'],
-      ['storeWarranty', 'warrantyNote']
+      ['storeWarranty', 'warrantyNote'],
+      ['storeGithubRepo', 'githubRepo']
     ];
     storeBindings.forEach(([id, field]) => {
       document.getElementById(id).addEventListener('input', (e) => {
         store[field] = e.target.value;
+        storeUpdatedAt = Date.now();
         saveJson(STORAGE_KEYS.store, store);
+        saveJson(STORAGE_KEYS.storeUpdatedAt, storeUpdatedAt);
+        if (window.NotaServisSync) window.NotaServisSync.scheduleStorePush(store, storeUpdatedAt);
         renderHeader();
         renderReceiptPreview();
         renderLogoInto(document.getElementById('settingsLogoPreview'), store);
@@ -1583,7 +1597,10 @@ ${expTableHtml}
     document.getElementById('btnResetStore').addEventListener('click', () => {
       if (!confirm('Kembalikan pengaturan toko ke default?')) return;
       store = Object.assign({}, DEFAULT_STORE);
+      storeUpdatedAt = Date.now();
       saveJson(STORAGE_KEYS.store, store);
+      saveJson(STORAGE_KEYS.storeUpdatedAt, storeUpdatedAt);
+      if (window.NotaServisSync) window.NotaServisSync.scheduleStorePush(store, storeUpdatedAt);
       renderHeader();
       renderSettingsForm();
       renderReceiptPreview();
@@ -1609,6 +1626,8 @@ ${expTableHtml}
           if (Array.isArray(data.history)) history = data.history;
           if (Array.isArray(data.expenses)) expenses = data.expenses;
           saveJson(STORAGE_KEYS.store, store);
+          storeUpdatedAt = Date.now();
+          saveJson(STORAGE_KEYS.storeUpdatedAt, storeUpdatedAt);
           saveJson(STORAGE_KEYS.history, history);
           saveJson(STORAGE_KEYS.expenses, expenses);
           renderHeader();
@@ -1616,6 +1635,7 @@ ${expTableHtml}
           renderHistory();
           renderBookkeeping();
           renderReceiptPreview();
+          if (window.NotaServisSync) window.NotaServisSync.syncNow();
           showToast('Data backup berhasil dipulihkan.');
         } catch (_) {
           showToast('File backup JSON tidak valid.');
@@ -1650,8 +1670,383 @@ ${expTableHtml}
     }
   }
 
+  function renderSyncState(s) {
+    const pill = document.getElementById('syncStatusPill');
+    const topBtn = document.getElementById('btnTopbarSyncStatus');
+    const infoBox = document.getElementById('syncAccountInfo');
+    const nameEl = document.getElementById('syncAccountName');
+    const emailEl = document.getElementById('syncAccountEmail');
+    const msgEl = document.getElementById('syncStatusMessage');
+    const signInBtn = document.getElementById('btnGoogleSignIn');
+    const syncNowBtn = document.getElementById('btnGoogleSyncNow');
+    const signOutBtn = document.getElementById('btnGoogleSignOut');
+    const clientInput = document.getElementById('inputCustomOAuthClientId');
+
+    if (clientInput && document.activeElement !== clientInput) {
+      clientInput.value = s.customClientId || '';
+    }
+
+    const labelMap = {
+      SYNCED: s.lastSyncedAt ? `Sinkron · ${s.lastSyncedAt}` : 'Terhubung',
+      SYNCING: 'Menyinkronkan...',
+      ERROR: 'Gagal Sinkron',
+      SIGNED_OUT: 'Lokal Saja'
+    };
+    const colorMap = {
+      SYNCED: { bg: '#ECFDF5', fg: '#047857', bd: '#A7F3D0' },
+      SYNCING: { bg: '#EFF6FF', fg: '#1D4ED8', bd: '#BFDBFE' },
+      ERROR: { bg: '#FEF2F2', fg: '#B91C1C', bd: '#FECACA' },
+      SIGNED_OUT: { bg: '#F8FAFC', fg: '#475569', bd: '#CBD5E1' }
+    };
+    const label = labelMap[s.status] || 'Lokal Saja';
+    const colors = colorMap[s.status] || colorMap.SIGNED_OUT;
+
+    if (pill) {
+      pill.textContent = label;
+      pill.style.background = colors.bg;
+      pill.style.color = colors.fg;
+      pill.style.border = `1px solid ${colors.bd}`;
+    }
+    if (topBtn) {
+      topBtn.textContent = label;
+      topBtn.style.background = colors.bg;
+      topBtn.style.color = colors.fg;
+      topBtn.style.borderColor = colors.bd;
+    }
+
+    const signedIn = Boolean(s.user);
+    if (infoBox) infoBox.style.display = signedIn ? '' : 'none';
+    if (signedIn && nameEl) nameEl.textContent = s.user.displayName || 'Akun Google';
+    if (signedIn && emailEl) emailEl.textContent = s.user.email || '';
+
+    if (msgEl) {
+      if (s.message) {
+        msgEl.style.display = '';
+        msgEl.textContent = s.message;
+        msgEl.style.background = s.status === 'ERROR' ? '#FEF2F2' : '#EFF6FF';
+        msgEl.style.color = s.status === 'ERROR' ? '#B91C1C' : '#1E40AF';
+        msgEl.style.border = `1px solid ${s.status === 'ERROR' ? '#FECACA' : '#BFDBFE'}`;
+      } else {
+        msgEl.style.display = 'none';
+      }
+    }
+
+    if (signInBtn) {
+      signInBtn.style.display = signedIn ? 'none' : '';
+      signInBtn.disabled = Boolean(s.authBusy);
+      signInBtn.textContent = s.authBusy ? 'Menghubungkan...' : 'Hubungkan Akun Google';
+    }
+    if (syncNowBtn) {
+      syncNowBtn.style.display = signedIn ? '' : 'none';
+      syncNowBtn.disabled = Boolean(s.authBusy || s.status === 'SYNCING');
+    }
+    if (signOutBtn) {
+      signOutBtn.style.display = signedIn ? '' : 'none';
+      signOutBtn.disabled = Boolean(s.authBusy);
+    }
+  }
+
+  function bindSyncEvents() {
+    const topBtn = document.getElementById('btnTopbarSyncStatus');
+    if (topBtn) topBtn.addEventListener('click', () => switchTab('settings'));
+
+    const signInBtn = document.getElementById('btnGoogleSignIn');
+    if (signInBtn) signInBtn.addEventListener('click', () => {
+      if (window.NotaServisSync) window.NotaServisSync.signIn();
+    });
+    const syncNowBtn = document.getElementById('btnGoogleSyncNow');
+    if (syncNowBtn) syncNowBtn.addEventListener('click', () => {
+      if (window.NotaServisSync) window.NotaServisSync.syncNow();
+    });
+    const signOutBtn = document.getElementById('btnGoogleSignOut');
+    if (signOutBtn) signOutBtn.addEventListener('click', () => {
+      if (window.NotaServisSync) window.NotaServisSync.signOut();
+    });
+    const clientInput = document.getElementById('inputCustomOAuthClientId');
+    if (clientInput) {
+      clientInput.addEventListener('input', (e) => {
+        if (window.NotaServisSync) window.NotaServisSync.setCustomClientId(e.target.value);
+      });
+    }
+
+    if (window.NotaServisSync) {
+      window.NotaServisSync.init({
+        onStateChange: renderSyncState,
+        onToast: showToast,
+        getLocalData: () => ({ history, expenses, store, storeUpdatedAt }),
+        applyCloudData: (incoming) => {
+          if (Array.isArray(incoming.history)) {
+            history = incoming.history;
+            saveJson(STORAGE_KEYS.history, history);
+          }
+          if (Array.isArray(incoming.expenses)) {
+            expenses = incoming.expenses;
+            saveJson(STORAGE_KEYS.expenses, expenses);
+          }
+          if (incoming.store) {
+            store = Object.assign({}, DEFAULT_STORE, incoming.store);
+            storeUpdatedAt = Number(incoming.storeUpdatedAt || Date.now());
+            saveJson(STORAGE_KEYS.store, store);
+            saveJson(STORAGE_KEYS.storeUpdatedAt, storeUpdatedAt);
+          }
+          renderHeader();
+          renderSettingsForm();
+          renderHistory();
+          renderBookkeeping();
+          renderReceiptPreview();
+        }
+      });
+    }
+  }
+
+  // GitHub PC Release Update Checker (filters specifically for pc-v* / .exe releases)
+  let pcInstalledVersion = '1.0.0';
+  let pcCheckingUpdate = false;
+  let pcAvailableUpdate = null;
+
+  function normalizeRepoSlug(raw) {
+    const clean = String(raw || '')
+      .trim()
+      .replace(/^https?:\/\/github\.com\//i, '')
+      .replace(/\.git$/i, '')
+      .replace(/^\/+|\/+$/g, '');
+    return /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(clean) ? clean : '';
+  }
+
+  function compareVersions(remote, local) {
+    const norm = (v) => String(v || '')
+      .trim()
+      .replace(/^pc-v/i, '')
+      .replace(/^v/i, '')
+      .split(/[.\-_]+/)
+      .map((n) => parseInt(n, 10) || 0);
+    const a = norm(remote);
+    const b = norm(local);
+    const maxLen = Math.max(a.length, b.length);
+    for (let i = 0; i < maxLen; i++) {
+      const av = a[i] || 0;
+      const bv = b[i] || 0;
+      if (av !== bv) return av > bv ? 1 : -1;
+    }
+    return 0;
+  }
+
+  function isSafeHttpsUrl(rawUrl) {
+    try {
+      const parsed = new URL(String(rawUrl || ''));
+      return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function openExternalSafe(url) {
+    if (!isSafeHttpsUrl(url)) return showToast('Tautan unduhan tidak valid.');
+    window.open(url, '_blank', 'noopener,noreferrer');
+  }
+
+  function renderPcUpdateUi(statusText, tone) {
+    const verEl = document.getElementById('pcInstalledVersion');
+    if (verEl) verEl.textContent = `v${pcInstalledVersion}`;
+
+    const badge = document.getElementById('pcUpdateBadge');
+    const msgEl = document.getElementById('pcUpdateStatusMsg');
+    const checkBtn = document.getElementById('btnCheckPcUpdate');
+    const setupBtn = document.getElementById('btnDownloadPcSetup');
+    const portableBtn = document.getElementById('btnDownloadPcPortable');
+
+    if (checkBtn) {
+      checkBtn.disabled = pcCheckingUpdate;
+      checkBtn.textContent = pcCheckingUpdate ? 'Memeriksa...' : 'Cek Pembaruan';
+    }
+
+    if (badge) {
+      badge.style.display = pcAvailableUpdate ? '' : 'none';
+      badge.textContent = pcAvailableUpdate ? `Tersedia v${pcAvailableUpdate.version}` : '';
+      badge.style.background = '#EFF6FF';
+      badge.style.color = '#1D4ED8';
+      badge.style.border = '1px solid #BFDBFE';
+    }
+
+    if (msgEl) {
+      if (statusText) {
+        const palettes = {
+          info: { bg: '#EFF6FF', fg: '#1E40AF', bd: '#BFDBFE' },
+          success: { bg: '#ECFDF5', fg: '#047857', bd: '#A7F3D0' },
+          error: { bg: '#FEF2F2', fg: '#B91C1C', bd: '#FECACA' }
+        };
+        const pal = palettes[tone] || palettes.info;
+        msgEl.style.display = '';
+        msgEl.textContent = statusText;
+        msgEl.style.background = pal.bg;
+        msgEl.style.color = pal.fg;
+        msgEl.style.border = `1px solid ${pal.bd}`;
+      } else {
+        msgEl.style.display = 'none';
+      }
+    }
+
+    if (setupBtn) {
+      setupBtn.style.display = pcAvailableUpdate && (pcAvailableUpdate.setupUrl || pcAvailableUpdate.releaseUrl) ? '' : 'none';
+    }
+    if (portableBtn) {
+      portableBtn.style.display = pcAvailableUpdate && pcAvailableUpdate.portableUrl ? '' : 'none';
+    }
+  }
+
+  function showPcUpdateModal(info) {
+    const modal = document.getElementById('pcUpdateModal');
+    if (!modal || !info) return;
+    document.getElementById('pcUpdateModalTitle').textContent = `Pembaruan Nota Servis PC v${info.version}`;
+    document.getElementById('pcUpdateModalDesc').textContent =
+      `Versi terbaru v${info.version} sudah tersedia (saat ini v${pcInstalledVersion}). Data lokal Anda tetap aman saat memperbarui.`;
+    const notesEl = document.getElementById('pcUpdateModalNotes');
+    if (info.notes) {
+      notesEl.style.display = '';
+      notesEl.textContent = info.notes;
+    } else {
+      notesEl.style.display = 'none';
+    }
+    const mSetup = document.getElementById('btnModalDownloadSetup');
+    const mPort = document.getElementById('btnModalDownloadPortable');
+    mSetup.style.display = (info.setupUrl || info.releaseUrl) ? '' : 'none';
+    mPort.style.display = info.portableUrl ? '' : 'none';
+    modal.classList.add('open');
+  }
+
+  async function checkForPcUpdate(silent) {
+    if (pcCheckingUpdate) return;
+    const repo = normalizeRepoSlug(store.githubRepo || DEFAULT_STORE.githubRepo);
+    if (!repo) {
+      if (!silent) {
+        renderPcUpdateUi('Format repositori harus owner/nama-repo (contoh: ragil3290-hub/project).', 'error');
+      }
+      return;
+    }
+    if (!navigator.onLine) {
+      if (!silent) {
+        renderPcUpdateUi('Tidak ada koneksi internet. Cek pembaruan membutuhkan koneksi internet.', 'error');
+      }
+      return;
+    }
+
+    pcCheckingUpdate = true;
+    if (!silent) renderPcUpdateUi('Memeriksa rilis terbaru PC di GitHub...', 'info');
+    try {
+      const resp = await fetch(`https://api.github.com/repos/${repo}/releases?per_page=20`, {
+        headers: { Accept: 'application/vnd.github+json' }
+      });
+      if (resp.status === 404) {
+        throw new Error(`Repositori atau rilis tidak ditemukan (${repo}).`);
+      }
+      if (!resp.ok) {
+        throw new Error(`Gagal memeriksa GitHub (HTTP ${resp.status}).`);
+      }
+      const releases = await resp.json();
+      const pcReleases = (Array.isArray(releases) ? releases : []).filter((rel) => {
+        if (!rel || rel.draft || rel.prerelease) return false;
+        const tag = String(rel.tag_name || '');
+        const hasExe = Array.isArray(rel.assets) && rel.assets.some((a) => /\.exe$/i.test(String(a.name || '')));
+        return /^pc-v/i.test(tag) || hasExe;
+      });
+
+      pcCheckingUpdate = false;
+      if (!pcReleases.length) {
+        pcAvailableUpdate = null;
+        if (!silent) {
+          renderPcUpdateUi(`Belum ada rilis PC Windows (.exe) yang dipublikasikan di GitHub (${repo}).`, 'error');
+        }
+        return;
+      }
+
+      pcReleases.sort((a, b) => compareVersions(
+        String(b.tag_name || b.name || ''),
+        String(a.tag_name || a.name || '')
+      ));
+
+      const latest = pcReleases[0];
+      const latestVer = String(latest.tag_name || latest.name || '')
+        .replace(/^pc-v/i, '')
+        .replace(/^v/i, '')
+        .trim() || pcInstalledVersion;
+      const assets = Array.isArray(latest.assets) ? latest.assets : [];
+      const setupAsset = assets.find((a) => /setup.*\.exe$/i.test(String(a.name || '')));
+      const portableAsset = assets.find((a) => /portable.*\.exe$/i.test(String(a.name || '')));
+      const anyExe = assets.find((a) => /\.exe$/i.test(String(a.name || '')));
+
+      const info = {
+        version: latestVer,
+        notes: String(latest.body || '').trim(),
+        setupUrl: (setupAsset && setupAsset.browser_download_url) || (anyExe && anyExe.browser_download_url) || '',
+        portableUrl: (portableAsset && portableAsset.browser_download_url) || '',
+        releaseUrl: latest.html_url || `https://github.com/${repo}/releases`
+      };
+
+      const isNewer = compareVersions(latestVer, pcInstalledVersion) > 0;
+      if (isNewer) {
+        pcAvailableUpdate = info;
+        renderPcUpdateUi(`Tersedia versi baru v${latestVer} (saat ini v${pcInstalledVersion}).`, 'info');
+        showPcUpdateModal(info);
+      } else {
+        pcAvailableUpdate = null;
+        if (!silent) {
+          renderPcUpdateUi(`Aplikasi PC sudah versi terbaru (v${pcInstalledVersion}).`, 'success');
+        }
+      }
+    } catch (err) {
+      pcCheckingUpdate = false;
+      if (!silent) {
+        renderPcUpdateUi((err && err.message) || 'Gagal memeriksa pembaruan GitHub.', 'error');
+      }
+    }
+  }
+
+  function bindPcUpdateEvents() {
+    const checkBtn = document.getElementById('btnCheckPcUpdate');
+    if (checkBtn) checkBtn.addEventListener('click', () => checkForPcUpdate(false));
+
+    const openSetup = () => {
+      if (pcAvailableUpdate) openExternalSafe(pcAvailableUpdate.setupUrl || pcAvailableUpdate.releaseUrl);
+    };
+    const openPortable = () => {
+      if (pcAvailableUpdate && pcAvailableUpdate.portableUrl) openExternalSafe(pcAvailableUpdate.portableUrl);
+    };
+
+    const s1 = document.getElementById('btnDownloadPcSetup');
+    const p1 = document.getElementById('btnDownloadPcPortable');
+    const s2 = document.getElementById('btnModalDownloadSetup');
+    const p2 = document.getElementById('btnModalDownloadPortable');
+    const closeModalBtn = document.getElementById('btnClosePcUpdateModal');
+    const modal = document.getElementById('pcUpdateModal');
+
+    if (s1) s1.addEventListener('click', openSetup);
+    if (p1) p1.addEventListener('click', openPortable);
+    if (s2) s2.addEventListener('click', openSetup);
+    if (p2) p2.addEventListener('click', openPortable);
+    if (closeModalBtn && modal) {
+      closeModalBtn.addEventListener('click', () => modal.classList.remove('open'));
+    }
+    if (modal) {
+      modal.addEventListener('click', (e) => {
+        if (e.target === modal) modal.classList.remove('open');
+      });
+    }
+
+    const versionPromise = (window.notaServisDesktop && typeof window.notaServisDesktop.getAppVersion === 'function')
+      ? window.notaServisDesktop.getAppVersion().catch(() => '1.0.0')
+      : Promise.resolve('1.0.0');
+
+    versionPromise.then((ver) => {
+      pcInstalledVersion = String(ver || '1.0.0');
+      renderPcUpdateUi('', 'info');
+      setTimeout(() => checkForPcUpdate(true), 1200);
+    });
+  }
+
   // Boot
   renderHeader();
   renderEditorFields();
   bindEvents();
+  bindSyncEvents();
+  bindPcUpdateEvents();
 })();

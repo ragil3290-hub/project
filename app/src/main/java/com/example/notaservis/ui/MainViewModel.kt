@@ -14,8 +14,12 @@ import com.example.notaservis.data.model.PaymentStatus
 import com.example.notaservis.data.model.ReceiptRecord
 import com.example.notaservis.data.model.ReceiptTotals
 import com.example.notaservis.data.model.StoreProfile
+import com.example.notaservis.data.remote.CloudAuthManager
+import com.example.notaservis.data.remote.CloudSyncCoordinator
+import com.example.notaservis.data.remote.CloudSyncRepository
 import com.example.notaservis.data.repository.ReceiptRepository
 import com.example.notaservis.domain.ReceiptFormatters
+import com.example.notaservis.ui.components.CloudSyncUiState
 import com.example.notaservis.util.AppUpdateChecker
 import com.example.notaservis.util.AppUpdateInfo
 import kotlinx.coroutines.FlowPreview
@@ -92,7 +96,9 @@ private fun createEmptyDraft(history: List<ReceiptRecord>): ReceiptRecord {
 
 @OptIn(FlowPreview::class)
 class MainViewModel(
-    private val repository: ReceiptRepository
+    private val repository: ReceiptRepository,
+    cloudAuthManager: CloudAuthManager,
+    cloudSyncRepository: CloudSyncRepository
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(MainUiState())
@@ -102,6 +108,16 @@ class MainViewModel(
     val toastEvents: SharedFlow<String> = _toastEvents.asSharedFlow()
 
     private val draftSaveTrigger = MutableStateFlow<ReceiptRecord?>(null)
+
+    private val syncCoordinator = CloudSyncCoordinator(
+        scope = viewModelScope,
+        repository = repository,
+        authManager = cloudAuthManager,
+        cloudRepository = cloudSyncRepository,
+        onToast = { showToast(it) }
+    )
+
+    val syncState: StateFlow<CloudSyncUiState> = syncCoordinator.syncState
 
     init {
         viewModelScope.launch {
@@ -157,6 +173,22 @@ class MainViewModel(
 
     fun showToast(message: String) {
         _toastEvents.tryEmit(message)
+    }
+
+    fun attemptAutoSignIn(context: Context) {
+        syncCoordinator.attemptAutoSignIn(context)
+    }
+
+    fun signInWithGoogle(context: Context) {
+        syncCoordinator.signIn(context)
+    }
+
+    fun signOutGoogle() {
+        syncCoordinator.signOut()
+    }
+
+    fun syncCloudNow() {
+        syncCoordinator.syncNow()
     }
 
     fun dismissUpdateDialog() {
@@ -220,11 +252,13 @@ class MainViewModel(
     }
 
     fun updateStoreProfile(updated: StoreProfile) {
-        val timeText = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+        val now = System.currentTimeMillis()
+        val timeText = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(now))
         _uiState.update { it.copy(store = updated, storeSavedAt = timeText) }
         viewModelScope.launch {
-            repository.saveStoreProfile(updated)
+            repository.saveStoreProfile(updated, now)
         }
+        syncCoordinator.scheduleStorePush(updated, now)
     }
 
     fun resetStoreProfile() {
@@ -361,6 +395,7 @@ class MainViewModel(
             _uiState.update {
                 it.copy(draft = recordToSave, isSavedInHistory = true)
             }
+            syncCoordinator.pushReceipt(recordToSave)
             showToast(
                 if (wasSaved) "Nota ${recordToSave.invoiceNumber} diperbarui di riwayat."
                 else "Nota ${recordToSave.invoiceNumber} disimpan ke riwayat."
@@ -407,6 +442,7 @@ class MainViewModel(
     fun deleteFromHistory(id: String) {
         viewModelScope.launch {
             repository.deleteReceiptFromHistory(id)
+            syncCoordinator.deleteReceipt(id)
             showToast("Nota dihapus dari riwayat.")
         }
     }
@@ -435,6 +471,7 @@ class MainViewModel(
         )
         viewModelScope.launch {
             repository.saveExpense(record)
+            syncCoordinator.pushExpense(record)
             showToast("Pengeluaran \"$cleanTitle\" berhasil dicatat.")
         }
     }
@@ -442,14 +479,19 @@ class MainViewModel(
     fun deleteExpense(id: String) {
         viewModelScope.launch {
             repository.deleteExpense(id)
+            syncCoordinator.deleteExpense(id)
             showToast("Catatan pengeluaran dihapus.")
         }
     }
 
-    class Factory(private val repository: ReceiptRepository) : ViewModelProvider.Factory {
+    class Factory(
+        private val repository: ReceiptRepository,
+        private val cloudAuthManager: CloudAuthManager,
+        private val cloudSyncRepository: CloudSyncRepository
+    ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return MainViewModel(repository) as T
+            return MainViewModel(repository, cloudAuthManager, cloudSyncRepository) as T
         }
     }
 }

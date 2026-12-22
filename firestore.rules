@@ -1,0 +1,186 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.matches('^[a-zA-Z0-9_-]{1,128}$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isBoundedString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isNonNegNumber(val) {
+      return (val is int || val is float) && val >= 0;
+    }
+
+    function isValidDateString(val) {
+      return val is string && val.size() <= 20;
+    }
+
+    function isValidTimestamp(val) {
+      return val is timestamp && val <= request.time;
+    }
+
+    function isValidDeviceMap(device) {
+      return device is map
+        && device.keys().hasAll(['deviceType', 'serialNumber', 'complaint', 'accessories'])
+        && device.keys().hasOnly(['deviceType', 'serialNumber', 'complaint', 'accessories'])
+        && isBoundedString(device.deviceType, 0, 200)
+        && isBoundedString(device.serialNumber, 0, 120)
+        && isBoundedString(device.complaint, 0, 1000)
+        && isBoundedString(device.accessories, 0, 500);
+    }
+
+    function isValidReceipt(data, userId) {
+      return data.ownerId == userId
+        && isBoundedString(data.invoiceNumber, 0, 100)
+        && isValidDateString(data.date)
+        && isBoundedString(data.customerName, 0, 160)
+        && isBoundedString(data.customerPhone, 0, 50)
+        && isValidDeviceMap(data.device)
+        && data.items is list
+        && data.items.size() <= 100
+        && isNonNegNumber(data.amountPaid)
+        && data.paymentMethod in ['TUNAI', 'TRANSFER']
+        && data.paymentStatus in ['LUNAS', 'DP', 'BELUM_LUNAS']
+        && isBoundedString(data.notes, 0, 2000)
+        && isNonNegNumber(data.clientUpdatedAt)
+        && isValidTimestamp(data.createdAt)
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidExpense(data, userId) {
+      return data.ownerId == userId
+        && isValidDateString(data.date)
+        && isBoundedString(data.title, 1, 200)
+        && data.category in ['SPAREPART', 'OPERASIONAL', 'TRANSPORT', 'LAINNYA']
+        && (data.amount is int || data.amount is float) && data.amount > 0
+        && isBoundedString(data.notes, 0, 1000)
+        && isNonNegNumber(data.clientCreatedAt)
+        && isValidTimestamp(data.createdAt)
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidStoreSetting(data, userId) {
+      return data.ownerId == userId
+        && isBoundedString(data.name, 0, 120)
+        && isBoundedString(data.tagline, 0, 200)
+        && isBoundedString(data.address, 0, 500)
+        && isBoundedString(data.whatsapp, 0, 50)
+        && isBoundedString(data.bankName, 0, 100)
+        && isBoundedString(data.bankAccountNumber, 0, 80)
+        && isBoundedString(data.bankAccountHolder, 0, 120)
+        && isBoundedString(data.warrantyNote, 0, 2000)
+        && isBoundedString(data.githubRepo, 0, 160)
+        && isNonNegNumber(data.clientUpdatedAt)
+        && isValidTimestamp(data.createdAt)
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    match /users/{userId}/receipts/{receiptId} {
+      allow get, list: if isOwner(userId);
+      allow create: if isOwner(userId)
+        && isValidId(receiptId)
+        && incoming().keys().hasAll([
+          'ownerId', 'invoiceNumber', 'date', 'customerName', 'customerPhone',
+          'device', 'items', 'amountPaid', 'paymentMethod', 'paymentStatus',
+          'notes', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && incoming().keys().hasOnly([
+          'ownerId', 'invoiceNumber', 'date', 'customerName', 'customerPhone',
+          'device', 'items', 'amountPaid', 'paymentMethod', 'paymentStatus',
+          'notes', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && isValidReceipt(incoming(), userId);
+      allow update: if isOwner(userId)
+        && isValidId(receiptId)
+        && existing().ownerId == userId
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'invoiceNumber', 'date', 'customerName', 'customerPhone',
+          'device', 'items', 'amountPaid', 'paymentMethod', 'paymentStatus',
+          'notes', 'clientUpdatedAt', 'updatedAt'
+        ])
+        && isValidReceipt(incoming(), userId);
+      allow delete: if isOwner(userId) && existing().ownerId == userId;
+    }
+
+    match /users/{userId}/expenses/{expenseId} {
+      allow get, list: if isOwner(userId);
+      allow create: if isOwner(userId)
+        && isValidId(expenseId)
+        && incoming().keys().hasAll([
+          'ownerId', 'date', 'title', 'category', 'amount',
+          'notes', 'clientCreatedAt', 'createdAt', 'updatedAt'
+        ])
+        && incoming().keys().hasOnly([
+          'ownerId', 'date', 'title', 'category', 'amount',
+          'notes', 'clientCreatedAt', 'createdAt', 'updatedAt'
+        ])
+        && isValidExpense(incoming(), userId);
+      allow update: if isOwner(userId)
+        && isValidId(expenseId)
+        && existing().ownerId == userId
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'date', 'title', 'category', 'amount',
+          'notes', 'clientCreatedAt', 'updatedAt'
+        ])
+        && isValidExpense(incoming(), userId);
+      allow delete: if isOwner(userId) && existing().ownerId == userId;
+    }
+
+    match /users/{userId}/settings/{settingId} {
+      allow get, list: if isOwner(userId);
+      allow create: if isOwner(userId)
+        && settingId == 'store'
+        && incoming().keys().hasAll([
+          'ownerId', 'name', 'tagline', 'address', 'whatsapp',
+          'bankName', 'bankAccountNumber', 'bankAccountHolder',
+          'warrantyNote', 'githubRepo', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && incoming().keys().hasOnly([
+          'ownerId', 'name', 'tagline', 'address', 'whatsapp',
+          'bankName', 'bankAccountNumber', 'bankAccountHolder',
+          'warrantyNote', 'githubRepo', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && isValidStoreSetting(incoming(), userId);
+      allow update: if isOwner(userId)
+        && settingId == 'store'
+        && existing().ownerId == userId
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'tagline', 'address', 'whatsapp',
+          'bankName', 'bankAccountNumber', 'bankAccountHolder',
+          'warrantyNote', 'githubRepo', 'clientUpdatedAt', 'updatedAt'
+        ])
+        && isValidStoreSetting(incoming(), userId);
+      allow delete: if isOwner(userId) && settingId == 'store' && existing().ownerId == userId;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -26,6 +26,8 @@ class ReceiptRepository(
 
     val storeProfile: Flow<StoreProfile> = preferencesStore.storeProfile
 
+    val storeUpdatedAt: Flow<Long> = preferencesStore.storeUpdatedAt
+
     val draftReceipt: Flow<ReceiptRecord?> = preferencesStore.draftReceipt
 
     suspend fun saveReceiptToHistory(record: ReceiptRecord) {
@@ -44,8 +46,11 @@ class ReceiptRepository(
         expenseDao.deleteExpenseById(id)
     }
 
-    suspend fun saveStoreProfile(profile: StoreProfile) {
-        preferencesStore.saveStoreProfile(profile)
+    suspend fun saveStoreProfile(
+        profile: StoreProfile,
+        updatedAt: Long = System.currentTimeMillis()
+    ) {
+        preferencesStore.saveStoreProfile(profile, updatedAt)
     }
 
     suspend fun saveDraftReceipt(draft: ReceiptRecord) {

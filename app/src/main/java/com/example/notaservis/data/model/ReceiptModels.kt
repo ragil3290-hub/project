@@ -41,8 +41,8 @@ data class StoreProfile(
     companion object {
         const val DEFAULT_NAME = "Huda Instink Comp"
         const val DEFAULT_TAGLINE = "Servis Laptop, Komputer & Printer"
-        const val DEFAULT_ADDRESS = "Jl. Merdeka No. 45, Kec. Lowokwaru, Kota Malang"
-        const val DEFAULT_WHATSAPP = "081234567890"
+        const val DEFAULT_ADDRESS = "Dsn. Jati RT.001 RW.002 Ngampel Ngusikan Jombang"
+        const val DEFAULT_WHATSAPP = "081359296780"
         const val DEFAULT_BANK_NAME = ""
         const val DEFAULT_BANK_ACCOUNT_NUMBER = ""
         const val DEFAULT_BANK_ACCOUNT_HOLDER = ""

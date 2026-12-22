@@ -21,6 +21,7 @@
         </div>
       </div>
       <div class="topbar-actions">
+        <button type="button" class="btn btn-outline btn-sm" id="btnTopbarSyncStatus" title="Status Sinkronisasi Google">Lokal Saja</button>
         <button type="button" class="btn btn-outline btn-sm" id="btnInstallPwa" style="display:none;">Instal di PC</button>
         <button type="button" class="btn btn-primary" id="btnNewReceipt">+ Nota Baru</button>
       </div>
@@ -348,6 +349,38 @@
 
         <!-- TAB: PENGATURAN TOKO -->
         <section class="tab-pane" id="tab-settings">
+          <div class="card" id="googleSyncCard">
+            <div class="card-title">
+              <div>
+                <h2>Sinkronisasi Akun Google (Android &amp; PC)</h2>
+                <p>Hubungkan akun Google yang sama dengan aplikasi Android agar riwayat nota, pembukuan, dan profil toko sinkron otomatis.</p>
+              </div>
+              <span class="nav-badge" id="syncStatusPill" style="padding:5px 12px; font-size:12px;">Lokal Saja</span>
+            </div>
+
+            <div id="syncAccountInfo" style="display:none; background:var(--slate-50); border:1px solid var(--slate-200); border-radius:10px; padding:12px; margin-bottom:12px;">
+              <div style="font-weight:700; color:var(--slate-900);" id="syncAccountName">Akun Google</div>
+              <div style="font-size:12.5px; color:var(--slate-600);" id="syncAccountEmail"></div>
+            </div>
+
+            <div id="syncStatusMessage" style="display:none; border-radius:10px; padding:10px 12px; font-size:12.5px; margin-bottom:12px;"></div>
+
+            <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+              <button type="button" class="btn btn-primary" id="btnGoogleSignIn">Hubungkan Akun Google</button>
+              <button type="button" class="btn btn-primary" id="btnGoogleSyncNow" style="display:none;">Sinkron Sekarang</button>
+              <button type="button" class="btn btn-outline" id="btnGoogleSignOut" style="display:none;">Keluar Akun</button>
+            </div>
+
+            <details style="margin-top:12px; font-size:12px; color:var(--slate-600);">
+              <summary style="cursor:pointer; font-weight:600; color:var(--slate-700);">Pengaturan OAuth PC Lanjutan (Opsional)</summary>
+              <div class="field" style="margin-top:8px;">
+                <label for="inputCustomOAuthClientId">Google OAuth Client ID PC (jika memakai Client ID khusus Desktop/Web)</label>
+                <input type="text" id="inputCustomOAuthClientId" class="mono" placeholder="Kosongkan untuk memakai konfigurasi bawaan" />
+                <div style="font-size:11.5px; color:var(--slate-500); margin-top:4px;">Redirect URI loopback PC: <span class="mono">http://127.0.0.1:42813/callback</span></div>
+              </div>
+            </details>
+          </div>
+
           <div class="card">
             <div class="card-title">
               <div>
@@ -376,11 +409,11 @@
               </div>
               <div class="field col-span-2">
                 <label for="storeAddress">Alamat Toko</label>
-                <input type="text" id="storeAddress" />
+                <input type="text" id="storeAddress" placeholder="Contoh: Dsn. Jati RT.001 RW.002 Ngampel Ngusikan Jombang" />
               </div>
               <div class="field">
                 <label for="storeWhatsapp">No. WhatsApp Toko</label>
-                <input type="tel" id="storeWhatsapp" class="mono" />
+                <input type="tel" id="storeWhatsapp" class="mono" placeholder="Contoh: 081359296780" />
               </div>
               <div class="field">
                 <label for="storeBankName">Nama Bank</label>
@@ -415,6 +448,32 @@
                 <input type="file" id="inputRestoreJson" accept=".json,application/json" style="display:none;" />
               </label>
             </div>
+          </div>
+
+          <div class="card" id="pcUpdateCard">
+            <div class="card-title">
+              <div>
+                <h2>Pembaruan Aplikasi PC (GitHub)</h2>
+                <p>Versi terpasang: <span class="mono" id="pcInstalledVersion">v1.0.0</span></p>
+              </div>
+              <span class="nav-badge" id="pcUpdateBadge" style="display:none; padding:5px 12px; font-size:12px;">Versi Baru</span>
+            </div>
+
+            <div class="field" style="margin-bottom:12px;">
+              <label for="storeGithubRepo">Repositori GitHub (owner/repo)</label>
+              <input type="text" id="storeGithubRepo" class="mono" placeholder="ragil3290-hub/project" />
+            </div>
+
+            <div id="pcUpdateStatusMsg" style="display:none; border-radius:10px; padding:10px 12px; font-size:12.5px; margin-bottom:12px;"></div>
+
+            <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+              <button type="button" class="btn btn-soft-blue" id="btnCheckPcUpdate">Cek Pembaruan</button>
+              <button type="button" class="btn btn-primary" id="btnDownloadPcSetup" style="display:none;">Unduh Installer (.exe)</button>
+              <button type="button" class="btn btn-outline" id="btnDownloadPcPortable" style="display:none;">Unduh Portabel (.exe)</button>
+            </div>
+            <p style="margin:10px 0 0; font-size:11.5px; color:var(--slate-500);">
+              Saat memperbarui lewat installer atau file portabel baru, riwayat nota dan pengaturan toko di PC tetap tersimpan aman (dan otomatis sinkron bila terhubung ke akun Google).
+            </p>
           </div>
         </section>
       </main>
@@ -485,9 +544,26 @@
     </div>
   </div>
 
+  <!-- MODAL: PEMBARUAN APLIKASI PC -->
+  <div class="modal-backdrop" id="pcUpdateModal">
+    <div class="modal">
+      <h3 id="pcUpdateModalTitle">Pembaruan PC Tersedia</h3>
+      <p id="pcUpdateModalDesc" style="margin:0 0 12px; font-size:12.5px; color:var(--slate-600);"></p>
+      <div id="pcUpdateModalNotes" style="display:none; background:var(--slate-50); border:1px solid var(--slate-200); border-radius:10px; padding:10px 12px; font-size:12px; color:var(--slate-700); max-height:160px; overflow:auto; white-space:pre-wrap; margin-bottom:12px;"></div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <button type="button" class="btn btn-primary" id="btnModalDownloadSetup" style="display:none;">Unduh Installer (.exe)</button>
+        <button type="button" class="btn btn-outline" id="btnModalDownloadPortable" style="display:none;">Unduh Portabel (.exe)</button>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-outline" id="btnClosePcUpdateModal">Nanti Saja</button>
+      </div>
+    </div>
+  </div>
+
   <div class="toast" id="toast"></div>
 
   <script src="./qr.js"></script>
+  <script src="./sync.js"></script>
   <script src="./app.js"></script>
 </body>
 </html>

@@ -27,6 +27,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.CloudSync
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.NoteAdd
 import androidx.compose.material.icons.filled.Settings
@@ -82,6 +86,7 @@ import com.example.notaservis.ui.AppTab
 import com.example.notaservis.ui.MainUiState
 import com.example.notaservis.ui.MainViewModel
 import com.example.notaservis.ui.components.AppUpdateDialog
+import com.example.notaservis.ui.components.CloudSyncStatus
 import com.example.notaservis.ui.components.ReceiptPreviewPane
 import com.example.notaservis.ui.components.StoreLogoBox
 import com.example.notaservis.ui.screens.BookkeepingScreen
@@ -104,7 +109,11 @@ class MainActivity : ComponentActivity() {
                 val windowSizeClass = calculateWindowSizeClass(this)
                 val isWideScreen = windowSizeClass.widthSizeClass != WindowWidthSizeClass.Compact
                 val viewModel: MainViewModel = viewModel(
-                    factory = MainViewModel.Factory(app.repository)
+                    factory = MainViewModel.Factory(
+                        repository = app.repository,
+                        cloudAuthManager = app.cloudAuthManager,
+                        cloudSyncRepository = app.cloudSyncRepository
+                    )
                 )
                 NotaServisMainScreen(
                     viewModel = viewModel,
@@ -123,8 +132,13 @@ fun NotaServisMainScreen(
 ) {
     val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val syncState by viewModel.syncState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     var launchUpdateChecked by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        viewModel.attemptAutoSignIn(context)
+    }
 
     LaunchedEffect(Unit) {
         viewModel.toastEvents.collect { message ->
@@ -211,6 +225,36 @@ fun NotaServisMainScreen(
                         }
                     },
                     actions = {
+                        val cloudTint = when (syncState.status) {
+                            CloudSyncStatus.SYNCED -> AppColors.Emerald700
+                            CloudSyncStatus.SYNCING -> AppColors.Blue700
+                            CloudSyncStatus.ERROR -> AppColors.Red700
+                            CloudSyncStatus.SIGNED_OUT -> AppColors.Slate500
+                        }
+                        val cloudIcon = when (syncState.status) {
+                            CloudSyncStatus.SYNCED -> Icons.Default.CloudDone
+                            CloudSyncStatus.SYNCING -> Icons.Default.CloudSync
+                            CloudSyncStatus.ERROR -> Icons.Default.ErrorOutline
+                            CloudSyncStatus.SIGNED_OUT -> Icons.Default.CloudOff
+                        }
+                        val cloudDesc = when (syncState.status) {
+                            CloudSyncStatus.SYNCED -> "Sinkron Google aktif"
+                            CloudSyncStatus.SYNCING -> "Sedang menyinkronkan"
+                            CloudSyncStatus.ERROR -> "Sinkronisasi perlu perhatian"
+                            CloudSyncStatus.SIGNED_OUT -> "Hubungkan akun Google"
+                        }
+                        androidx.compose.material3.IconButton(
+                            onClick = { viewModel.selectTab(AppTab.SETTINGS) },
+                            modifier = Modifier.testTag("topbar_sync_status_button")
+                        ) {
+                            Icon(
+                                imageVector = cloudIcon,
+                                contentDescription = cloudDesc,
+                                tint = cloudTint,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+
                         Button(
                             onClick = { viewModel.createNewDraft() },
                             modifier = Modifier
@@ -458,12 +502,16 @@ fun NotaServisMainScreen(
                             StoreSettingsScreen(
                                 store = uiState.store,
                                 lastSavedAt = uiState.storeSavedAt,
+                                syncState = syncState,
                                 checkingUpdate = uiState.checkingUpdate,
                                 availableUpdate = uiState.availableUpdate,
                                 updateStatusMessage = uiState.updateStatusMessage,
                                 updateCheckError = uiState.updateCheckError,
                                 onStoreChange = { viewModel.updateStoreProfile(it) },
                                 onResetDefault = { viewModel.resetStoreProfile() },
+                                onGoogleSignIn = { viewModel.signInWithGoogle(context) },
+                                onGoogleSyncNow = { viewModel.syncCloudNow() },
+                                onGoogleSignOut = { viewModel.signOutGoogle() },
                                 onCheckUpdate = { viewModel.checkForAppUpdate(context, silent = false) },
                                 onDownloadUpdate = { info ->
                                     if (!AppUpdateChecker.openUpdateUrl(context, info.downloadUrl)) {
@@ -527,12 +575,16 @@ fun NotaServisMainScreen(
                         StoreSettingsScreen(
                             store = uiState.store,
                             lastSavedAt = uiState.storeSavedAt,
+                            syncState = syncState,
                             checkingUpdate = uiState.checkingUpdate,
                             availableUpdate = uiState.availableUpdate,
                             updateStatusMessage = uiState.updateStatusMessage,
                             updateCheckError = uiState.updateCheckError,
                             onStoreChange = { viewModel.updateStoreProfile(it) },
                             onResetDefault = { viewModel.resetStoreProfile() },
+                            onGoogleSignIn = { viewModel.signInWithGoogle(context) },
+                            onGoogleSyncNow = { viewModel.syncCloudNow() },
+                            onGoogleSignOut = { viewModel.signOutGoogle() },
                             onCheckUpdate = { viewModel.checkForAppUpdate(context, silent = false) },
                             onDownloadUpdate = { info ->
                                 if (!AppUpdateChecker.openUpdateUrl(context, info.downloadUrl)) {

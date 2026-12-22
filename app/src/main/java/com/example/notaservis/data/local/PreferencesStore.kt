@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.notaservis.data.model.ReceiptRecord
@@ -23,6 +24,7 @@ class PreferencesStore(private val context: Context) {
 
     private object Keys {
         val STORE_PROFILE = stringPreferencesKey("hic_store_profile_v1")
+        val STORE_UPDATED_AT = longPreferencesKey("hic_store_updated_at_v1")
         val DRAFT_RECEIPT = stringPreferencesKey("hic_draft_receipt_v1")
     }
 
@@ -36,6 +38,10 @@ class PreferencesStore(private val context: Context) {
         }
     }
 
+    val storeUpdatedAt: Flow<Long> = context.dataStore.data.map { prefs ->
+        prefs[Keys.STORE_UPDATED_AT] ?: 0L
+    }
+
     val draftReceipt: Flow<ReceiptRecord?> = context.dataStore.data.map { prefs ->
         val raw = prefs[Keys.DRAFT_RECEIPT]
         if (raw.isNullOrBlank()) {
@@ -45,9 +51,13 @@ class PreferencesStore(private val context: Context) {
         }
     }
 
-    suspend fun saveStoreProfile(profile: StoreProfile) {
+    suspend fun saveStoreProfile(
+        profile: StoreProfile,
+        updatedAt: Long = System.currentTimeMillis()
+    ) {
         context.dataStore.edit { prefs ->
             prefs[Keys.STORE_PROFILE] = json.encodeToString(profile)
+            prefs[Keys.STORE_UPDATED_AT] = updatedAt
         }
     }
 

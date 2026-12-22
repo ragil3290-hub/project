@@ -62,6 +62,8 @@ import androidx.compose.ui.unit.sp
 import com.example.notaservis.R
 import com.example.notaservis.data.model.StoreProfile
 import com.example.notaservis.domain.ReceiptFormatters
+import com.example.notaservis.ui.components.CloudSyncUiState
+import com.example.notaservis.ui.components.GoogleSyncCard
 import com.example.notaservis.ui.components.StoreLogoBox
 import com.example.notaservis.ui.theme.AppColors
 import com.example.notaservis.ui.theme.JetBrainsMonoFamily
@@ -74,12 +76,16 @@ import kotlinx.coroutines.launch
 fun StoreSettingsScreen(
     store: StoreProfile,
     lastSavedAt: String?,
+    syncState: CloudSyncUiState,
     checkingUpdate: Boolean,
     availableUpdate: AppUpdateInfo?,
     updateStatusMessage: String?,
     updateCheckError: Boolean,
     onStoreChange: (StoreProfile) -> Unit,
     onResetDefault: () -> Unit,
+    onGoogleSignIn: () -> Unit,
+    onGoogleSyncNow: () -> Unit,
+    onGoogleSignOut: () -> Unit,
     onCheckUpdate: () -> Unit,
     onDownloadUpdate: (AppUpdateInfo) -> Unit,
     modifier: Modifier = Modifier
@@ -255,6 +261,14 @@ fun StoreSettingsScreen(
             }
         }
 
+        // Google Account Cloud Sync Card (Android & PC)
+        GoogleSyncCard(
+            syncState = syncState,
+            onSignInClick = onGoogleSignIn,
+            onSyncNowClick = onGoogleSyncNow,
+            onSignOutClick = onGoogleSignOut
+        )
+
         // Logo & Form Settings Card
         Surface(
             shape = RoundedCornerShape(16.dp),
@@ -383,7 +397,7 @@ fun StoreSettingsScreen(
                     label = "Nomor WhatsApp Toko",
                     value = store.whatsapp,
                     onValueChange = { onStoreChange(store.copy(whatsapp = it)) },
-                    placeholder = "Contoh: 081234567890",
+                    placeholder = "Contoh: 081359296780",
                     monospace = true,
                     keyboardType = KeyboardType.Phone,
                     modifier = Modifier.testTag("store_whatsapp_input")
@@ -393,7 +407,7 @@ fun StoreSettingsScreen(
                     label = "Alamat Lengkap Toko",
                     value = store.address,
                     onValueChange = { onStoreChange(store.copy(address = it)) },
-                    placeholder = "Contoh: Jl. Merdeka No. 45, Kec. Lowokwaru, Kota Malang",
+                    placeholder = "Contoh: Dsn. Jati RT.001 RW.002 Ngampel Ngusikan Jombang",
                     minLines = 2,
                     singleLine = false,
                     modifier = Modifier.testTag("store_address_input")

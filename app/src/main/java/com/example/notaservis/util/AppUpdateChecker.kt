@@ -142,6 +142,27 @@ object AppUpdateChecker {
         )
     }
 
+    fun selectLatestAndroidRelease(releases: List<GitHubReleaseResponse>): GitHubReleaseResponse? {
+        val candidates = releases.filter { release ->
+            if (release.draft || release.prerelease) return@filter false
+            val tag = release.tagName.trim()
+            val hasApk = release.assets.any { it.name.endsWith(".apk", ignoreCase = true) }
+            val isPcTag = tag.startsWith("pc-v", ignoreCase = true)
+            hasApk || (!isPcTag && tag.startsWith("v", ignoreCase = true))
+        }
+        return candidates.maxWithOrNull { a, b ->
+            val aCode = parseBuildCodeFromNotes(a.body)
+            val bCode = parseBuildCodeFromNotes(b.body)
+            if (aCode != null && bCode != null && aCode != bCode) {
+                aCode.compareTo(bCode)
+            } else {
+                val aVer = a.tagName.trim().ifEmpty { a.name.trim() }
+                val bVer = b.tagName.trim().ifEmpty { b.name.trim() }
+                compareVersionStrings(aVer, bVer)
+            }
+        }
+    }
+
     suspend fun checkLatestGitHubRelease(
         context: Context,
         repoSlug: String
@@ -151,7 +172,7 @@ object AppUpdateChecker {
                 ?: throw IllegalArgumentException("Format repositori harus owner/nama-repo (contoh: ragil3290-hub/project).")
 
             val installed = getInstalledVersion(context)
-            val url = URL("https://api.github.com/repos/$cleanRepo/releases/latest")
+            val url = URL("https://api.github.com/repos/$cleanRepo/releases?per_page=20")
             val conn = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 connectTimeout = 8000
@@ -169,7 +190,9 @@ object AppUpdateChecker {
                     throw IllegalStateException("Gagal memeriksa GitHub (HTTP $code).")
                 }
                 val body = conn.inputStream.bufferedReader().use { it.readText() }
-                val release = json.decodeFromString<GitHubReleaseResponse>(body)
+                val releases = json.decodeFromString<List<GitHubReleaseResponse>>(body)
+                val release = selectLatestAndroidRelease(releases)
+                    ?: throw IllegalStateException("Belum ada rilis APK Android yang dipublikasikan di GitHub ($cleanRepo).")
                 evaluateReleaseUpdate(
                     release = release,
                     currentVersionName = installed.versionName,

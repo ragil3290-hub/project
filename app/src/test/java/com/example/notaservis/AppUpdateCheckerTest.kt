@@ -58,4 +58,37 @@ class AppUpdateCheckerTest {
         )
         assertFalse(upToDate.isUpdateAvailable)
     }
+
+    @Test
+    fun selectLatestAndroidRelease_ignoresPcReleasesAndPicksHighestAndroidBuild() {
+        val pcRelease = GitHubReleaseResponse(
+            tagName = "pc-v1.1.99",
+            name = "Nota Servis PC (Windows) v1.1.99",
+            body = "Versi PC Windows.",
+            assets = listOf(GitHubReleaseAsset(name = "NotaServis-Setup-1.1.99.exe", browserDownloadUrl = "https://example.com/setup.exe"))
+        )
+        val oldAndroid = GitHubReleaseResponse(
+            tagName = "v1.0.5",
+            name = "Nota Servis v1.0.5",
+            body = "Build: 105",
+            assets = listOf(GitHubReleaseAsset(name = "NotaServis-v1.0.5.apk", browserDownloadUrl = "https://example.com/105.apk"))
+        )
+        val newAndroid = GitHubReleaseResponse(
+            tagName = "v1.1.12",
+            name = "Nota Servis v1.1.12",
+            body = "Build: 1012",
+            assets = listOf(GitHubReleaseAsset(name = "NotaServis-v1.1.12.apk", browserDownloadUrl = "https://example.com/1012.apk"))
+        )
+        val draftAndroid = GitHubReleaseResponse(
+            tagName = "v1.2.0",
+            draft = true,
+            body = "Build: 1200",
+            assets = listOf(GitHubReleaseAsset(name = "NotaServis-v1.2.0.apk", browserDownloadUrl = "https://example.com/1200.apk"))
+        )
+
+        val selected = AppUpdateChecker.selectLatestAndroidRelease(
+            listOf(pcRelease, oldAndroid, newAndroid, draftAndroid)
+        )
+        assertEquals("v1.1.12", selected?.tagName)
+    }
 }

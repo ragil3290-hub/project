@@ -22,6 +22,26 @@
     logoDataUrl: ''
   };
 
+  const LEGACY_DEFAULT_STORE = {
+    address: 'Jl. Merdeka No. 45, Kec. Lowokwaru, Kota Malang',
+    whatsapp: '081234567890'
+  };
+
+  function migrateLegacyStoreDefaults(rawStore) {
+    const base = (rawStore && typeof rawStore === 'object') ? rawStore : {};
+    const merged = Object.assign({}, DEFAULT_STORE, base);
+    let migrated = false;
+    if (String(merged.address || '').trim() === LEGACY_DEFAULT_STORE.address) {
+      merged.address = DEFAULT_STORE.address;
+      migrated = true;
+    }
+    if (String(merged.whatsapp || '').trim() === LEGACY_DEFAULT_STORE.whatsapp) {
+      merged.whatsapp = DEFAULT_STORE.whatsapp;
+      migrated = true;
+    }
+    return { store: merged, migrated };
+  }
+
   const EXPENSE_LABELS = {
     SPAREPART: 'Modal / Sparepart',
     OPERASIONAL: 'Operasional Toko',
@@ -41,7 +61,9 @@
   ];
 
   // State
-  let store = loadJson(STORAGE_KEYS.store, Object.assign({}, DEFAULT_STORE));
+  const initialSavedStore = loadJson(STORAGE_KEYS.store, null);
+  const initialStoreMigration = migrateLegacyStoreDefaults(initialSavedStore);
+  let store = initialStoreMigration.store;
   let storeUpdatedAt = Number(loadJson(STORAGE_KEYS.storeUpdatedAt, 0)) || 0;
   let history = loadJson(STORAGE_KEYS.history, []);
   let expenses = loadJson(STORAGE_KEYS.expenses, []);
@@ -53,6 +75,14 @@
   let bkCategory = 'ALL';
   let deferredInstallPrompt = null;
   let toastTimer = null;
+
+  if (initialStoreMigration.migrated) {
+    saveJson(STORAGE_KEYS.store, store);
+    if (storeUpdatedAt > 0) {
+      storeUpdatedAt = Date.now();
+      saveJson(STORAGE_KEYS.storeUpdatedAt, storeUpdatedAt);
+    }
+  }
 
   // Helpers
   function loadJson(key, fallback) {
@@ -1622,7 +1652,7 @@ ${expTableHtml}
       reader.onload = () => {
         try {
           const data = JSON.parse(String(reader.result || '{}'));
-          if (data.store && typeof data.store === 'object') store = Object.assign({}, DEFAULT_STORE, data.store);
+          if (data.store && typeof data.store === 'object') store = migrateLegacyStoreDefaults(data.store).store;
           if (Array.isArray(data.history)) history = data.history;
           if (Array.isArray(data.expenses)) expenses = data.expenses;
           saveJson(STORAGE_KEYS.store, store);
@@ -1784,8 +1814,11 @@ ${expTableHtml}
             saveJson(STORAGE_KEYS.expenses, expenses);
           }
           if (incoming.store) {
-            store = Object.assign({}, DEFAULT_STORE, incoming.store);
-            storeUpdatedAt = Number(incoming.storeUpdatedAt || Date.now());
+            const cloudMigration = migrateLegacyStoreDefaults(incoming.store);
+            store = cloudMigration.store;
+            storeUpdatedAt = cloudMigration.migrated
+              ? Math.max(Number(incoming.storeUpdatedAt || 0), Date.now())
+              : Number(incoming.storeUpdatedAt || Date.now());
             saveJson(STORAGE_KEYS.store, store);
             saveJson(STORAGE_KEYS.storeUpdatedAt, storeUpdatedAt);
           }
@@ -2032,19 +2065,36 @@ ${expTableHtml}
       });
     }
 
-    const versionPromise = (window.notaServisDesktop && typeof window.notaServisDesktop.getAppVersion === 'function')
+    const isDesktopApp = !!(window.notaServisDesktop && typeof window.notaServisDesktop.getAppVersion === 'function');
+    if (!isDesktopApp) {
+      const footer = document.querySelector('.sidebar-footer');
+      if (footer) {
+        footer.innerHTML = '<strong>Mode Web Preview</strong><br />Data tersimpan lokal di browser ini dan dapat dipakai offline.';
+      }
+    }
+
+    const isHttp = window.location.protocol === 'http:' || window.location.protocol === 'https:';
+    const versionPromise = isDesktopApp
       ? window.notaServisDesktop.getAppVersion().catch(() => '1.0.0')
-      : Promise.resolve('1.0.0');
+      : isHttp
+        ? fetch('./web-version.json', { cache: 'no-store' })
+            .then((r) => (r.ok ? r.json() : null))
+            .then((d) => (d && d.version ? String(d.version) : '1.0.0'))
+            .catch(() => '1.0.0')
+        : Promise.resolve('1.0.0');
 
     versionPromise.then((ver) => {
       pcInstalledVersion = String(ver || '1.0.0');
       renderPcUpdateUi('', 'info');
-      setTimeout(() => checkForPcUpdate(true), 1200);
+      if (isDesktopApp) {
+        setTimeout(() => checkForPcUpdate(true), 1200);
+      }
     });
   }
 
   // Boot
   renderHeader();
+  renderSettingsForm();
   renderEditorFields();
   bindEvents();
   bindSyncEvents();

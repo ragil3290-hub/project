@@ -1,0 +1,58 @@
+name: Deploy Web Preview (GitHub Pages)
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Stage web preview files with matching version
+        run: |
+          BASE_VER=$(tr -d ' \r\n' < version.txt 2>/dev/null || echo "1.1")
+          [ -n "$BASE_VER" ] || BASE_VER="1.1"
+          COMMIT_COUNT=$(git rev-list --count HEAD)
+          VERSION="${BASE_VER}.${COMMIT_COUNT}"
+          echo "Web Preview Version: v${VERSION}"
+
+          rm -rf _site
+          mkdir -p _site
+          for file in index.html styles.css app.js sync.js qr.js manifest.webmanifest sw.js icon.svg icon.png icon-192.png; do
+            cp "pc/${file}" "_site/${file}"
+          done
+          printf '{"version":"%s"}\n' "$VERSION" > _site/web-version.json
+          touch _site/.nojekyll
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+        with:
+          enablement: true
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

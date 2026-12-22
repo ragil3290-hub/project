@@ -2110,9 +2110,6 @@ ${expTableHtml}
     versionPromise.then((ver) => {
       pcInstalledVersion = String(ver || '1.0.0');
       renderPcUpdateUi('', 'info');
-      if (isDesktopApp) {
-        setTimeout(() => checkForPcUpdate(true), 1200);
-      }
     });
   }
 

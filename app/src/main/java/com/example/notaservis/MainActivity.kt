@@ -67,9 +67,7 @@ import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -134,7 +132,6 @@ fun NotaServisMainScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val syncState by viewModel.syncState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
-    var launchUpdateChecked by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         viewModel.attemptAutoSignIn(context)
@@ -144,13 +141,6 @@ fun NotaServisMainScreen(
         viewModel.toastEvents.collect { message ->
             snackbarHostState.currentSnackbarData?.dismiss()
             snackbarHostState.showSnackbar(message)
-        }
-    }
-
-    LaunchedEffect(uiState.isLoading) {
-        if (!uiState.isLoading && !launchUpdateChecked) {
-            launchUpdateChecked = true
-            viewModel.checkForAppUpdate(context, silent = true)
         }
     }
 

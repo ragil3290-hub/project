@@ -163,6 +163,66 @@ object AppUpdateChecker {
         }
     }
 
+    private val atomEntryRegex = Regex("<entry>(.*?)</entry>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+    private val atomLinkRegex = Regex("<link[^>]+href=\"(https://github\\.com/[^\"]+/releases/tag/([^\"]+))\"", RegexOption.IGNORE_CASE)
+    private val atomContentRegex = Regex("<content[^>]*>(.*?)</content>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+
+    fun parseLatestAndroidReleaseFromAtom(atomXml: String, repoSlug: String): GitHubReleaseResponse? {
+        val entries = atomEntryRegex.findAll(atomXml).mapNotNull { match ->
+            val block = match.groupValues[1]
+            val linkMatch = atomLinkRegex.find(block) ?: return@mapNotNull null
+            val releaseUrl = linkMatch.groupValues[1].trim()
+            val rawTag = linkMatch.groupValues[2].trim()
+            val decodedTag = runCatching { java.net.URLDecoder.decode(rawTag, "UTF-8") }.getOrDefault(rawTag)
+            if (decodedTag.startsWith("pc-v", ignoreCase = true) || !decodedTag.startsWith("v", ignoreCase = true)) {
+                return@mapNotNull null
+            }
+            val rawContent = atomContentRegex.find(block)?.groupValues?.getOrNull(1).orEmpty()
+            val plainNotes = rawContent
+                .replace("&lt;", "<")
+                .replace("&gt;", ">")
+                .replace("&amp;", "&")
+                .replace("&quot;", "\"")
+                .replace(Regex("<[^>]+>"), " ")
+                .replace(Regex("\\s+"), " ")
+                .trim()
+            val apkUrl = "https://github.com/$repoSlug/releases/download/$decodedTag/NotaServis-$decodedTag.apk"
+            GitHubReleaseResponse(
+                tagName = decodedTag,
+                name = "Nota Servis $decodedTag",
+                body = plainNotes,
+                htmlUrl = releaseUrl,
+                assets = listOf(
+                    GitHubReleaseAsset(
+                        name = "NotaServis-$decodedTag.apk",
+                        browserDownloadUrl = apkUrl
+                    )
+                )
+            )
+        }.toList()
+        return selectLatestAndroidRelease(entries)
+    }
+
+    private fun fetchAtomFallback(cleanRepo: String, userAgent: String): GitHubReleaseResponse? {
+        val atomUrl = URL("https://github.com/$cleanRepo/releases.atom")
+        val conn = (atomUrl.openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 8000
+            readTimeout = 8000
+            setRequestProperty("Accept", "application/atom+xml, application/xml, text/xml")
+            setRequestProperty("User-Agent", userAgent)
+        }
+        return try {
+            if (conn.responseCode !in 200..299) return null
+            val xml = conn.inputStream.bufferedReader().use { it.readText() }
+            parseLatestAndroidReleaseFromAtom(xml, cleanRepo)
+        } catch (_: Exception) {
+            null
+        } finally {
+            conn.disconnect()
+        }
+    }
+
     suspend fun checkLatestGitHubRelease(
         context: Context,
         repoSlug: String
@@ -172,19 +232,35 @@ object AppUpdateChecker {
                 ?: throw IllegalArgumentException("Format repositori harus owner/nama-repo (contoh: ragil3290-hub/project).")
 
             val installed = getInstalledVersion(context)
+            val userAgent = "NotaServis-Android/${installed.versionName}"
             val url = URL("https://api.github.com/repos/$cleanRepo/releases?per_page=20")
             val conn = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 connectTimeout = 8000
                 readTimeout = 8000
                 setRequestProperty("Accept", "application/vnd.github+json")
-                setRequestProperty("User-Agent", "NotaServis-Android/${installed.versionName}")
+                setRequestProperty("User-Agent", userAgent)
             }
 
             try {
                 val code = conn.responseCode
+                if (code == 403 || code == 429) {
+                    val fallbackRelease = fetchAtomFallback(cleanRepo, userAgent)
+                    if (fallbackRelease != null) {
+                        return@runCatching evaluateReleaseUpdate(
+                            release = fallbackRelease,
+                            currentVersionName = installed.versionName,
+                            currentVersionCode = installed.versionCode
+                        )
+                    }
+                    val remaining = conn.getHeaderField("X-RateLimit-Remaining")
+                    if (remaining == "0") {
+                        throw IllegalStateException("Batas permintaan GitHub tercapai (HTTP $code). Coba lagi beberapa menit lagi.")
+                    }
+                    throw IllegalStateException("Akses GitHub ditolak (HTTP $code). Pastikan repositori $cleanRepo diset ke Public.")
+                }
                 if (code == 404) {
-                    throw IllegalStateException("Belum ada rilis APK yang dipublikasikan di GitHub ($cleanRepo).")
+                    throw IllegalStateException("Repositori atau rilis APK tidak ditemukan ($cleanRepo). Pastikan repo Public & sudah ada rilis.")
                 }
                 if (code !in 200..299) {
                     throw IllegalStateException("Gagal memeriksa GitHub (HTTP $code).")

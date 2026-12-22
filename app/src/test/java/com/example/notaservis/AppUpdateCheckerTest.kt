@@ -91,4 +91,26 @@ class AppUpdateCheckerTest {
         )
         assertEquals("v1.1.12", selected?.tagName)
     }
+
+    @Test
+    fun parseLatestAndroidReleaseFromAtom_ignoresPcAndParsesBuildCode() {
+        val xml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <feed xmlns="http://www.w3.org/2005/Atom">
+              <entry>
+                <link rel="alternate" type="text/html" href="https://github.com/ragil3290-hub/project/releases/tag/pc-v1.1.15"/>
+                <content type="html">Versi PC Windows.</content>
+              </entry>
+              <entry>
+                <link rel="alternate" type="text/html" href="https://github.com/ragil3290-hub/project/releases/tag/v1.1.14"/>
+                <content type="html">&lt;p&gt;Pembaruan otomatis. Build: 1014&lt;/p&gt;</content>
+              </entry>
+            </feed>
+        """.trimIndent()
+
+        val parsed = AppUpdateChecker.parseLatestAndroidReleaseFromAtom(xml, "ragil3290-hub/project")
+        assertEquals("v1.1.14", parsed?.tagName)
+        assertEquals(1014L, AppUpdateChecker.parseBuildCodeFromNotes(parsed?.body.orEmpty()))
+        assertTrue(parsed?.assets?.firstOrNull()?.browserDownloadUrl?.endsWith("/NotaServis-v1.1.14.apk") == true)
+    }
 }

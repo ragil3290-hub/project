@@ -31,7 +31,7 @@ jobs:
         id: version
         shell: bash
         run: |
-          BASE_VER=$(tr -d ' \r\n' < ../version.txt)
+          BASE_VER=$(tr -d ' \r\n' < ../version.txt 2>/dev/null || echo "1.1")
           [ -n "$BASE_VER" ] || BASE_VER="1.1"
           COMMIT_COUNT=$(git rev-list --count HEAD)
           VERSION="${BASE_VER}.${COMMIT_COUNT}"

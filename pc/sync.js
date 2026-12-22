@@ -206,7 +206,7 @@
       return 'Offline — perubahan tersimpan lokal dan akan sinkron saat internet aktif.';
     }
     if (/PERMISSION_DENIED|403|insufficient permission/i.test(msg)) {
-      const detail = msg.replace(/\s+/g, ' ').slice(0, 140);
+      const detail = msg.replace(/\s+/g, ' ').slice(0, 320);
       return `Izin akses cloud ditolak (${detail}). Pastikan masuk dengan akun Google yang benar lalu coba Sinkron Sekarang.`;
     }
     if (/UNAUTHENTICATED|401/i.test(msg)) {
@@ -215,13 +215,30 @@
     return msg || 'Sinkronisasi gagal.';
   }
 
-  async function ensureIdToken() {
+  function describeTokenClaims(token, expectedUid) {
+    try {
+      const parts = String(token || '').split('.');
+      if (parts.length !== 3) return `tokLen=${String(token || '').length},parts=${parts.length}`;
+      const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+      const pad = b64 + '='.repeat((4 - (b64.length % 4)) % 4);
+      const p = JSON.parse(atob(pad));
+      const sub = p.sub || p.user_id || '';
+      const prov = p.firebase && p.firebase.sign_in_provider ? p.firebase.sign_in_provider : 'none';
+      const expIn = p.exp ? Math.round((p.exp * 1000 - Date.now()) / 1000) : 'na';
+      return `aud=${p.aud || 'na'},issOk=${String(p.iss || '').endsWith(FIREBASE_CONFIG.projectId)},subMatch=${sub === expectedUid},prov=${prov},expIn=${expIn}s`;
+    } catch (_) {
+      return 'tokParseErr';
+    }
+  }
+
+  async function ensureIdToken(forceRefresh) {
     if (!session) throw new Error('Belum terhubung dengan akun Google.');
-    if (session.idToken && session.expiresAt && Date.now() < session.expiresAt - 60000) {
+    if (!forceRefresh && session.idToken && session.expiresAt && Date.now() < session.expiresAt - 60000) {
       return session.idToken;
     }
     const resp = await fetch(`https://securetoken.googleapis.com/v1/token?key=${encodeURIComponent(FIREBASE_CONFIG.apiKey)}`, {
       method: 'POST',
+      credentials: 'omit',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({
         grant_type: 'refresh_token',
@@ -364,18 +381,81 @@
     }
   }
 
+  async function fsListViaRunQuery(subPath, token) {
+    const slashIdx = subPath.lastIndexOf('/');
+    if (slashIdx <= 0 || slashIdx >= subPath.length - 1) return { ok: false, status: 0, docs: [], error: 'invalid path' };
+    const parentPath = subPath.slice(0, slashIdx);
+    const collectionId = subPath.slice(slashIdx + 1);
+    const resp = await fetch(`${FIRESTORE_BASE}/${parentPath}:runQuery`, {
+      method: 'POST',
+      credentials: 'omit',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        structuredQuery: {
+          from: [{ collectionId }]
+        }
+      })
+    });
+    const data = await resp.json().catch(() => []);
+    if (!resp.ok) {
+      const errObj = Array.isArray(data) ? (data[0] && data[0].error) : (data && data.error);
+      return {
+        ok: false,
+        status: resp.status,
+        docs: [],
+        error: `${(errObj && errObj.status) || ''}: ${(errObj && errObj.message) || ''}`
+      };
+    }
+    const docs = [];
+    if (Array.isArray(data)) {
+      data.forEach((row) => {
+        if (row && row.document) docs.push(docToObj(row.document));
+      });
+    }
+    return { ok: true, status: resp.status, docs, error: '' };
+  }
+
   async function fsList(subPath) {
-    const token = await ensureIdToken();
+    let token = await ensureIdToken(false);
     const out = [];
     let pageToken = '';
+    let retried = false;
     do {
       const sep = pageToken ? `?pageSize=300&pageToken=${encodeURIComponent(pageToken)}` : '?pageSize=300';
       const resp = await fetch(`${FIRESTORE_BASE}/${subPath}${sep}`, {
+        credentials: 'omit',
         headers: { Authorization: `Bearer ${token}` }
       });
       if (resp.status === 404) return [];
-      const data = await resp.json();
-      if (!resp.ok) throw new Error(`[LIST ${subPath}] HTTP ${resp.status} ${(data.error && (data.error.status || data.error.message)) || ''}: ${(data.error && data.error.message) || ''}`);
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        if ((resp.status === 403 || resp.status === 401) && !pageToken && !retried) {
+          retried = true;
+          token = await ensureIdToken(true);
+          const rq = await fsListViaRunQuery(subPath, token);
+          if (rq.ok) return rq.docs;
+          const retryResp = await fetch(`${FIRESTORE_BASE}/${subPath}${sep}`, {
+            credentials: 'omit',
+            headers: { Authorization: `Bearer ${token}` }
+          });
+          if (retryResp.status === 404) return [];
+          const retryData = await retryResp.json().catch(() => ({}));
+          if (retryResp.ok) {
+            if (Array.isArray(retryData.documents)) {
+              retryData.documents.forEach((d) => out.push(docToObj(d)));
+            }
+            pageToken = retryData.nextPageToken || '';
+            continue;
+          }
+          const claims = describeTokenClaims(token, session && session.uid);
+          throw new Error(`[LIST ${subPath}] HTTP ${retryResp.status} ${(retryData.error && retryData.error.status) || ''}: ${(retryData.error && retryData.error.message) || ''} | rq=${rq.status} | ${claims}`);
+        }
+        const claims = describeTokenClaims(token, session && session.uid);
+        throw new Error(`[LIST ${subPath}] HTTP ${resp.status} ${(data.error && (data.error.status || data.error.message)) || ''}: ${(data.error && data.error.message) || ''} | ${claims}`);
+      }
       if (Array.isArray(data.documents)) {
         data.documents.forEach((d) => out.push(docToObj(d)));
       }
@@ -385,18 +465,22 @@
   }
 
   async function fsGet(docPath) {
-    const token = await ensureIdToken();
+    const token = await ensureIdToken(false);
     const resp = await fetch(`${FIRESTORE_BASE}/${docPath}`, {
+      credentials: 'omit',
       headers: { Authorization: `Bearer ${token}` }
     });
     if (resp.status === 404) return null;
-    const data = await resp.json();
-    if (!resp.ok) throw new Error(`[GET ${docPath}] HTTP ${resp.status} ${(data.error && data.error.status) || ''}: ${(data.error && data.error.message) || ''}`);
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      const claims = resp.status === 403 ? ` | ${describeTokenClaims(token, session && session.uid)}` : '';
+      throw new Error(`[GET ${docPath}] HTTP ${resp.status} ${(data.error && data.error.status) || ''}: ${(data.error && data.error.message) || ''}${claims}`);
+    }
     return docToObj(data);
   }
 
   async function fsCommitUpsert(docPath, mutableFields, isExisting) {
-    const token = await ensureIdToken();
+    const token = await ensureIdToken(false);
     const docName = `projects/${FIREBASE_CONFIG.projectId}/databases/${FIREBASE_CONFIG.databaseId}/documents/${docPath}`;
     const fieldsObj = {};
     Object.keys(mutableFields).forEach((k) => {
@@ -420,6 +504,7 @@
 
     const resp = await fetch(FIRESTORE_COMMIT, {
       method: 'POST',
+      credentials: 'omit',
       headers: {
         Authorization: `Bearer ${token}`,
         'Content-Type': 'application/json'
@@ -456,9 +541,10 @@
   }
 
   async function fsDelete(docPath) {
-    const token = await ensureIdToken();
+    const token = await ensureIdToken(false);
     const resp = await fetch(`${FIRESTORE_BASE}/${docPath}`, {
       method: 'DELETE',
+      credentials: 'omit',
       headers: { Authorization: `Bearer ${token}` }
     });
     if (!resp.ok && resp.status !== 404) {

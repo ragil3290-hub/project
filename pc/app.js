@@ -2066,14 +2066,18 @@ ${expTableHtml}
     }
 
     const isDesktopApp = !!(window.notaServisDesktop && typeof window.notaServisDesktop.getAppVersion === 'function');
+    const isHttp = window.location.protocol === 'http:' || window.location.protocol === 'https:';
+    const previewParam = new URLSearchParams(window.location.search).get('preview');
+    const isWebPreviewReadOnly = !isDesktopApp && (isHttp || previewParam === '1');
     if (!isDesktopApp) {
       const footer = document.querySelector('.sidebar-footer');
       if (footer) {
-        footer.innerHTML = '<strong>Mode Web Preview</strong><br />Data tersimpan lokal di browser ini dan dapat dipakai offline.';
+        footer.innerHTML = isWebPreviewReadOnly
+          ? '<strong>Mode Web Preview</strong><br />Tampilan hanya lihat. Semua tombol aksi dinonaktifkan kecuali menu navigasi.'
+          : '<strong>Mode Offline PC</strong><br />Data tersimpan lokal di perangkat ini tanpa butuh internet.';
       }
     }
 
-    const isHttp = window.location.protocol === 'http:' || window.location.protocol === 'https:';
     const versionPromise = isDesktopApp
       ? window.notaServisDesktop.getAppVersion().catch(() => '1.0.0')
       : isHttp
@@ -2092,6 +2096,85 @@ ${expTableHtml}
     });
   }
 
+  function setupPreviewReadOnlyMode() {
+    const isDesktopApp = !!(window.notaServisDesktop && typeof window.notaServisDesktop.getAppVersion === 'function');
+    const isHttp = window.location.protocol === 'http:' || window.location.protocol === 'https:';
+    const previewParam = new URLSearchParams(window.location.search).get('preview');
+    const isWebPreviewReadOnly = !isDesktopApp && (isHttp || previewParam === '1');
+    if (!isWebPreviewReadOnly) return;
+
+    document.body.classList.add('preview-readonly');
+
+    const content = document.querySelector('main.content');
+    if (content && !document.getElementById('previewReadonlyBanner')) {
+      const banner = document.createElement('div');
+      banner.id = 'previewReadonlyBanner';
+      banner.className = 'preview-readonly-banner no-print';
+      banner.setAttribute('role', 'status');
+      banner.textContent = 'Mode Preview (Hanya Lihat) — Semua tombol aksi dinonaktifkan kecuali tombol navigasi.';
+      content.insertBefore(banner, content.firstChild);
+    }
+
+    const isNavAllowed = (el) => {
+      if (!el || !el.closest) return false;
+      return !!(el.closest('.sidebar .nav-btn') || el.closest('#brandHome'));
+    };
+
+    const lockControls = (root) => {
+      const scope = root && root.querySelectorAll ? root : document;
+      const nodes = scope.querySelectorAll('button, input, select, textarea, label.btn, summary, a');
+      nodes.forEach((el) => {
+        if (isNavAllowed(el)) return;
+        const tag = el.tagName;
+        if (tag === 'BUTTON' || tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') {
+          el.disabled = true;
+        }
+        el.setAttribute('aria-disabled', 'true');
+        el.setAttribute('tabindex', '-1');
+      });
+    };
+
+    lockControls(document);
+
+    const observer = new MutationObserver((mutations) => {
+      for (const m of mutations) {
+        if (m.addedNodes && m.addedNodes.length) {
+          m.addedNodes.forEach((node) => {
+            if (node.nodeType === 1) {
+              if (node.matches && node.matches('button, input, select, textarea, label.btn, summary, a') && !isNavAllowed(node)) {
+                const tag = node.tagName;
+                if (tag === 'BUTTON' || tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') {
+                  node.disabled = true;
+                }
+                node.setAttribute('aria-disabled', 'true');
+                node.setAttribute('tabindex', '-1');
+              }
+              lockControls(node);
+            }
+          });
+        }
+      }
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+
+    const blockNonNavEvent = (e) => {
+      const target = e.target;
+      if (isNavAllowed(target)) return;
+      if (e.type === 'keydown') {
+        const navScrollKeys = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', 'Home', 'End', 'Tab'];
+        if (navScrollKeys.includes(e.key)) return;
+      }
+      if (target && target.closest && target.closest('button, input, select, textarea, label.btn, summary, a, [role="button"]')) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    };
+
+    ['click', 'change', 'input', 'submit', 'keydown'].forEach((evt) => {
+      document.addEventListener(evt, blockNonNavEvent, true);
+    });
+  }
+
   // Boot
   renderHeader();
   renderSettingsForm();
@@ -2099,4 +2182,5 @@ ${expTableHtml}
   bindEvents();
   bindSyncEvents();
   bindPcUpdateEvents();
+  setupPreviewReadOnlyMode();
 })();

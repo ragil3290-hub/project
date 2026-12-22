@@ -971,6 +971,49 @@ textarea {
   }
 }
 
+/* Read-only Web Preview Mode */
+.preview-readonly-banner {
+  background: var(--blue-50);
+  color: var(--blue-800);
+  border: 1px solid var(--blue-200);
+  border-radius: 12px;
+  padding: 10px 14px;
+  margin-bottom: 16px;
+  font-size: 13px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  line-height: 1.4;
+}
+
+body.preview-readonly .topbar-actions button,
+body.preview-readonly .topbar-actions .btn,
+body.preview-readonly .content button,
+body.preview-readonly .content input,
+body.preview-readonly .content select,
+body.preview-readonly .content textarea,
+body.preview-readonly .content label.btn,
+body.preview-readonly .content summary,
+body.preview-readonly .content a,
+body.preview-readonly .modal button,
+body.preview-readonly .modal input,
+body.preview-readonly .modal select,
+body.preview-readonly .modal textarea {
+  opacity: 0.52 !important;
+  cursor: not-allowed !important;
+  pointer-events: none !important;
+  filter: grayscale(0.25);
+}
+
+body.preview-readonly .sidebar .nav-btn,
+body.preview-readonly #brandHome {
+  opacity: 1 !important;
+  cursor: pointer !important;
+  pointer-events: auto !important;
+  filter: none !important;
+}
+
 /* Print Layout (Direct PC Printer / Save PDF) */
 @media print {
   @page {

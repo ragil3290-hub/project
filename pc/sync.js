@@ -205,8 +205,9 @@
     if (!navigator.onLine || /Failed to fetch|NetworkError/i.test(msg)) {
       return 'Offline — perubahan tersimpan lokal dan akan sinkron saat internet aktif.';
     }
-    if (/PERMISSION_DENIED|403/i.test(msg)) {
-      return 'Akses cloud ditolak. Pastikan masuk dengan akun Google yang benar.';
+    if (/PERMISSION_DENIED|403|insufficient permission/i.test(msg)) {
+      const detail = msg.replace(/\s+/g, ' ').slice(0, 140);
+      return `Izin akses cloud ditolak (${detail}). Pastikan masuk dengan akun Google yang benar lalu coba Sinkron Sekarang.`;
     }
     if (/UNAUTHENTICATED|401/i.test(msg)) {
       return 'Sesi login berakhir. Silakan Hubungkan Ulang Akun Google.';
@@ -374,7 +375,7 @@
       });
       if (resp.status === 404) return [];
       const data = await resp.json();
-      if (!resp.ok) throw new Error((data.error && data.error.message) || `HTTP ${resp.status}`);
+      if (!resp.ok) throw new Error(`[LIST ${subPath}] HTTP ${resp.status} ${(data.error && (data.error.status || data.error.message)) || ''}: ${(data.error && data.error.message) || ''}`);
       if (Array.isArray(data.documents)) {
         data.documents.forEach((d) => out.push(docToObj(d)));
       }
@@ -390,7 +391,7 @@
     });
     if (resp.status === 404) return null;
     const data = await resp.json();
-    if (!resp.ok) throw new Error((data.error && data.error.message) || `HTTP ${resp.status}`);
+    if (!resp.ok) throw new Error(`[GET ${docPath}] HTTP ${resp.status} ${(data.error && data.error.status) || ''}: ${(data.error && data.error.message) || ''}`);
     return docToObj(data);
   }
 
@@ -427,20 +428,30 @@
     });
     if (!resp.ok) {
       const data = await resp.json().catch(() => ({}));
-      throw new Error((data.error && data.error.message) || `HTTP ${resp.status}`);
+      const mode = isExisting ? 'UPDATE' : 'CREATE';
+      throw new Error(`[${mode} ${docPath}] HTTP ${resp.status} ${(data.error && data.error.status) || ''}: ${(data.error && data.error.message) || ''}`);
     }
   }
 
   async function fsUpsertSmart(docPath, mutableFields, knownExists) {
+    let existsNow = knownExists;
+    if (existsNow === undefined || existsNow === null) {
+      const snap = await fsGet(docPath);
+      existsNow = Boolean(snap);
+    }
     try {
-      await fsCommitUpsert(docPath, mutableFields, Boolean(knownExists));
+      await fsCommitUpsert(docPath, mutableFields, Boolean(existsNow));
     } catch (err) {
       const msg = String(err.message || '');
-      if (/ALREADY_EXISTS|NOT_FOUND|FAILED_PRECONDITION/i.test(msg)) {
-        await fsCommitUpsert(docPath, mutableFields, !knownExists);
-      } else {
-        throw err;
+      if (/ALREADY_EXISTS|NOT_FOUND|FAILED_PRECONDITION|PERMISSION_DENIED|insufficient permission/i.test(msg)) {
+        const snap = await fsGet(docPath);
+        const actualExists = Boolean(snap);
+        if (actualExists !== Boolean(existsNow)) {
+          await fsCommitUpsert(docPath, mutableFields, actualExists);
+          return;
+        }
       }
+      throw err;
     }
   }
 
@@ -738,7 +749,7 @@
     storeDebounce = setTimeout(() => {
       status = 'SYNCING';
       emitState();
-      fsUpsertSmart(`users/${session.uid}/settings/store`, buildStoreFields(st, updatedAt), true)
+      fsUpsertSmart(`users/${session.uid}/settings/store`, buildStoreFields(st, updatedAt), undefined)
         .then(() => {
           status = 'SYNCED';
           lastSyncedAt = timeNow();

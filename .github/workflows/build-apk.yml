@@ -32,8 +32,22 @@ jobs:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
           if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
-            printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > debug.keystore
-            echo "Keystore dimuat dari secret ANDROID_KEYSTORE_BASE64."
+            python3 - <<'PY'
+          import base64, os, sys
+          raw = os.environ.get("ANDROID_KEYSTORE_BASE64", "")
+          cleaned = "".join(raw.split())
+          try:
+              data = base64.b64decode(cleaned, validate=True)
+          except Exception:
+              print(f"::error::Secret ANDROID_KEYSTORE_BASE64 bukan format Base64 yang valid (panjang teks: {len(cleaned)} karakter). Salin seluruh 1 baris teks dari file debug.keystore.base64 (diawali MII dan diakhiri ==), bukan file debug.keystore atau JSON.")
+              sys.exit(1)
+          if len(data) < 500:
+              print(f"::error::Secret ANDROID_KEYSTORE_BASE64 terlalu pendek ({len(data)} byte). Pastikan seluruh isi file debug.keystore.base64 tersalin lengkap.")
+              sys.exit(1)
+          with open("debug.keystore", "wb") as f:
+              f.write(data)
+          print(f"Keystore dimuat dari secret ANDROID_KEYSTORE_BASE64 ({len(data)} byte).")
+          PY
           elif [ -f debug.keystore.base64 ]; then
             tr -d '[:space:]' < debug.keystore.base64 | base64 -d > debug.keystore
             echo "Keystore dimuat dari debug.keystore.base64."

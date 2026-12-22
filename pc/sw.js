@@ -1,4 +1,4 @@
-const CACHE_NAME = 'nota-servis-pc-v8';
+const CACHE_NAME = 'nota-servis-pc-v10';
 const ASSETS = [
   './',
   './index.html',

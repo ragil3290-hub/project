@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pantau Progres Servis — Huda Instink Comp</title>
+  <meta name="theme-color" content="#1D4ED8" />
+  <meta name="description" content="Cek dan pantau progres servis unit Anda secara realtime menggunakan nomor WhatsApp." />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="stylesheet" href="./track.css" />
+</head>
+<body>
+  <div class="track-shell">
+    <!-- Hero Store Header -->
+    <header class="track-header">
+      <div class="header-inner">
+        <div class="store-brand">
+          <img src="./icon.svg" alt="Logo Toko" class="store-logo" />
+          <div>
+            <h1 id="storeName">Huda Instink Comp</h1>
+            <p id="storeSubtitle">Pantau Progres Servis Realtime</p>
+          </div>
+        </div>
+        <a id="headerWaLink" class="header-wa-btn" href="https://wa.me/6281359296780" target="_blank" rel="noopener noreferrer">
+          WhatsApp Toko
+        </a>
+      </div>
+    </header>
+
+    <main class="track-main">
+      <!-- Search by WhatsApp Number -->
+      <section class="search-card" aria-label="Filter Nomor WhatsApp">
+        <div class="search-card-head">
+          <div>
+            <h2>Cek Status Unit Anda</h2>
+            <p>Masukkan nomor WhatsApp yang terdaftar pada nota servis. Anda hanya dapat melihat progres unit milik nomor ini.</p>
+          </div>
+          <span class="live-pill" id="liveBadge" aria-live="polite">
+            <span class="live-dot"></span>
+            <span id="liveBadgeText">SIAP</span>
+          </span>
+        </div>
+
+        <form id="trackForm" class="track-form" autocomplete="off">
+          <label for="waInput" class="sr-only">Nomor WhatsApp</label>
+          <input
+            type="tel"
+            id="waInput"
+            name="wa"
+            class="wa-input"
+            inputmode="tel"
+            placeholder="Contoh: 081234567890"
+            required
+          />
+          <button type="submit" id="btnTrack" class="btn-track">Cek Progres</button>
+        </form>
+
+        <div class="search-meta">
+          <span class="privacy-note">Privasi terjaga: nama disamarkan &amp; rincian harga tidak ditampilkan.</span>
+          <button type="button" id="btnRefresh" class="btn-link" style="display:none;">Muat Ulang</button>
+        </div>
+      </section>
+
+      <!-- Dynamic Status Feedback -->
+      <section id="stateLoading" class="state-card" style="display:none;">
+        <div class="spinner"></div>
+        <h3>Memuat Progres Servis...</h3>
+        <p>Menghubungkan ke server realtime untuk memeriksa unit Anda.</p>
+      </section>
+
+      <section id="stateEmpty" class="state-card" style="display:none;">
+        <div class="state-icon">?</div>
+        <h3>Data Servis Belum Ditemukan</h3>
+        <p id="emptyDesc">Pastikan nomor WhatsApp sesuai dengan yang tertulis di nota servis, atau hubungi toko jika unit baru saja diserahkan.</p>
+        <a id="emptyWaBtn" class="btn-wa-secondary" href="https://wa.me/6281359296780" target="_blank" rel="noopener noreferrer">
+          Hubungi Toko via WhatsApp
+        </a>
+      </section>
+
+      <section id="stateError" class="state-card state-error" style="display:none;">
+        <div class="state-icon">!</div>
+        <h3>Gagal Memuat Data</h3>
+        <p id="errorDesc">Periksa koneksi internet Anda lalu coba tekan tombol Muat Ulang.</p>
+        <button type="button" id="btnRetry" class="btn-track" style="margin-top:8px;">Coba Lagi</button>
+      </section>
+
+      <!-- Customer Summary + Units List -->
+      <section id="resultsWrap" style="display:none;">
+        <div class="customer-bar">
+          <div>
+            <span class="customer-kicker">Pelanggan</span>
+            <strong id="customerMaskedName">Pelanggan</strong>
+          </div>
+          <div class="customer-right">
+            <span class="unit-count-pill" id="unitCountPill">0 Unit</span>
+            <span class="sync-time" id="lastUpdateText">Realtime aktif</span>
+          </div>
+        </div>
+
+        <div id="unitsList" class="units-list"></div>
+
+        <div class="store-footer-card">
+          <div>
+            <strong id="footerStoreName">Huda Instink Comp</strong>
+            <p id="footerStoreAddress">Dsn. Jati RT.001 RW.002 Ngampel Ngusikan Jombang</p>
+          </div>
+          <a id="footerWaBtn" class="btn-wa-primary" href="https://wa.me/6281359296780" target="_blank" rel="noopener noreferrer">
+            Tanya Teknisi via WA
+          </a>
+        </div>
+      </section>
+    </main>
+
+    <footer class="track-footer">
+      Status diperbarui otomatis secara realtime saat teknisi mengubah progres servis.
+    </footer>
+  </div>
+
+  <script type="module" src="./track.js"></script>
+</body>
+</html>

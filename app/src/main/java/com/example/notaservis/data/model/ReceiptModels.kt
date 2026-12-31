@@ -72,6 +72,24 @@ data class DeviceDetails(
 )
 
 @Serializable
+enum class ServiceStatus(val label: String, val defaultProgress: Int) {
+    ANTRI("Unit Diterima / Antri", 15),
+    PENGECEKAN("Sedang Dicek Teknisi", 35),
+    MENUNGGU_PART("Menunggu Sparepart", 50),
+    PROSES_SERVIS("Sedang Dikerjakan", 70),
+    SIAP_DIAMBIL("Siap Diambil", 90),
+    SELESAI("Sudah Diambil / Selesai", 100),
+    BATAL("Servis Dibatalkan", 100)
+}
+
+@Serializable
+data class ServiceTimelineEntry(
+    val status: String = ServiceStatus.ANTRI.name,
+    val note: String = "",
+    val at: Long = System.currentTimeMillis()
+)
+
+@Serializable
 data class ReceiptRecord(
     val id: String,
     val invoiceNumber: String,
@@ -86,7 +104,13 @@ data class ReceiptRecord(
     val notes: String = "",
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
-    val storeSnapshot: StoreProfile? = null
+    val storeSnapshot: StoreProfile? = null,
+    val serviceStatus: ServiceStatus = ServiceStatus.ANTRI,
+    val progressPercent: Int = serviceStatus.defaultProgress,
+    val technicianNote: String = "",
+    val estimatedFinish: String = "",
+    val serviceTimeline: List<ServiceTimelineEntry> = emptyList(),
+    val trackingEnabled: Boolean = true
 )
 
 data class ReceiptTotals(

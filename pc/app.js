@@ -55,6 +55,113 @@
     BELUM_LUNAS: 'Belum Lunas'
   };
 
+  const SVC_STATUS_META = {
+    ANTRI: { label: 'Unit Diterima / Antri', short: 'Antri', pct: 15, color: '#64748B' },
+    PENGECEKAN: { label: 'Sedang Dicek Teknisi', short: 'Dicek', pct: 35, color: '#2563EB' },
+    MENUNGGU_PART: { label: 'Menunggu Sparepart', short: 'Tunggu Part', pct: 50, color: '#D97706' },
+    PROSES_SERVIS: { label: 'Sedang Dikerjakan', short: 'Dikerjakan', pct: 70, color: '#1D4ED8' },
+    SIAP_DIAMBIL: { label: 'Siap Diambil', short: 'Siap Diambil', pct: 90, color: '#16A34A' },
+    SELESAI: { label: 'Sudah Diambil / Selesai', short: 'Selesai', pct: 100, color: '#15803D' },
+    BATAL: { label: 'Servis Dibatalkan', short: 'Dibatalkan', pct: 100, color: '#DC2626' }
+  };
+
+  function getSvcMeta(status) {
+    return SVC_STATUS_META[status] || SVC_STATUS_META.ANTRI;
+  }
+
+  function appendTimelineIfChanged(current, newStatus, note, ts) {
+    const arr = Array.isArray(current) ? current.slice() : [];
+    const cleanNote = String(note || '').trim().slice(0, 300);
+    const last = arr[arr.length - 1];
+    if (!last || last.status !== newStatus || String(last.note || '') !== cleanNote) {
+      arr.push({ status: newStatus, note: cleanNote, at: ts || Date.now() });
+    }
+    return arr.slice(-20);
+  }
+
+  function svcBadgeHtml(status, pct) {
+    const key = SVC_STATUS_META[status] ? status : 'ANTRI';
+    const meta = getSvcMeta(key);
+    const p = Number.isFinite(Number(pct)) ? Number(pct) : meta.pct;
+    return `<span class="svc-badge ${key.toLowerCase()}">${escapeHtml(meta.short)} · ${p}%</span>`;
+  }
+
+  async function copyTrackingLinkFor(phone) {
+    try {
+      const url = window.NotaServisSync && window.NotaServisSync.buildTrackingUrl
+        ? await window.NotaServisSync.buildTrackingUrl(store, phone)
+        : 'https://ragil3290-hub.github.io/project/track.html';
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(url);
+        showToast('Link pantau servis disalin ke clipboard.');
+      } else {
+        window.prompt('Salin link pantau servis:', url);
+      }
+    } catch (_) {
+      showToast('Gagal menyalin link pantau servis.');
+    }
+  }
+
+  async function shareTrackingLinkWaFor(rec) {
+    const norm = window.NotaServisSync && window.NotaServisSync.normalizeWhatsAppNumber
+      ? window.NotaServisSync.normalizeWhatsAppNumber(rec.customerPhone)
+      : normalizeWa(rec.customerPhone);
+    if (!norm || norm.length < 8) {
+      return showToast('Isi nomor WhatsApp pelanggan terlebih dahulu.');
+    }
+    const url = window.NotaServisSync && window.NotaServisSync.buildTrackingUrl
+      ? await window.NotaServisSync.buildTrackingUrl(store, norm)
+      : `https://ragil3290-hub.github.io/project/track.html?wa=${encodeURIComponent(norm)}`;
+    const meta = getSvcMeta(rec.serviceStatus);
+    const pct = Number.isFinite(Number(rec.progressPercent)) ? Number(rec.progressPercent) : meta.pct;
+    const storeName = (store.name || DEFAULT_STORE.name).trim();
+    const unitLabel = (rec.device && rec.device.deviceType ? rec.device.deviceType.trim() : '') || 'Unit Servis';
+    const etaLine = (rec.estimatedFinish || '').trim() ? `\nEstimasi selesai: ${rec.estimatedFinish.trim()}` : '';
+    const noteLine = (rec.technicianNote || '').trim() ? `\nCatatan teknisi: ${rec.technicianNote.trim()}` : '';
+    const msg = `Halo ${(rec.customerName || '').trim() || 'Kak'},\nBerikut status terbaru servis Anda di *${storeName}*:\n\nNo. Nota: ${rec.invoiceNumber}\nUnit: ${unitLabel}\nStatus: *${meta.label}* (${pct}%)${etaLine}${noteLine}\n\nPantau progres secara realtime di sini:\n${url}`;
+    window.open(`https://wa.me/${norm}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
+  }
+
+  let svcModalTargetId = null;
+  let svcModalStatus = 'ANTRI';
+  let previewDocMode = 'NOTA';
+  let cachedTrackingUrl = 'https://ragil3290-hub.github.io/project/track.html';
+  let cachedTrackingUrlKey = '';
+
+  function buildFallbackTrackingUrl(st, rawPhone) {
+    const repo = String((st && st.githubRepo) || DEFAULT_STORE.githubRepo).trim();
+    const parts = repo.split('/').filter(Boolean);
+    const base = parts.length >= 2
+      ? `https://${parts[0].toLowerCase()}.github.io/${parts[1]}/track.html`
+      : 'https://ragil3290-hub.github.io/project/track.html';
+    const norm = normalizeWa(rawPhone);
+    return norm.length >= 8 ? `${base}?wa=${encodeURIComponent(norm)}` : base;
+  }
+
+  async function resolveTrackingUrl(st, rawPhone) {
+    if (window.NotaServisSync && window.NotaServisSync.buildTrackingUrl) {
+      try {
+        return await window.NotaServisSync.buildTrackingUrl(st, rawPhone);
+      } catch (_) {}
+    }
+    return buildFallbackTrackingUrl(st, rawPhone);
+  }
+
+  function refreshTrackingUrlForPreview(activeStore) {
+    const st = activeStore || store;
+    const phone = (draft && draft.customerPhone) || '';
+    const key = `${st.githubRepo || ''}|${phone}|${window.NotaServisSync && window.NotaServisSync.getUid ? (window.NotaServisSync.getUid() || '') : ''}`;
+    if (key === cachedTrackingUrlKey) return;
+    cachedTrackingUrlKey = key;
+    cachedTrackingUrl = buildFallbackTrackingUrl(st, phone);
+    resolveTrackingUrl(st, phone).then((url) => {
+      if (key === cachedTrackingUrlKey && url !== cachedTrackingUrl) {
+        cachedTrackingUrl = url;
+        if (previewDocMode === 'TANDA_TERIMA') renderReceiptPreview();
+      }
+    });
+  }
+
   const MONTHS_ID = [
     'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
     'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
@@ -231,6 +338,12 @@
       paymentMethod: 'TUNAI',
       paymentStatus: 'BELUM_LUNAS',
       notes: '',
+      serviceStatus: 'ANTRI',
+      progressPercent: 15,
+      technicianNote: '',
+      estimatedFinish: '',
+      serviceTimeline: [],
+      trackingEnabled: true,
       createdAt: now,
       updatedAt: now
     };
@@ -299,6 +412,59 @@
     }
     lines.push('');
     lines.push(`Terima kasih telah mempercayakan perangkat Anda kepada *${storeName}*.`);
+    return lines.join('\n');
+  }
+
+  function buildIntakeWhatsAppMessage(rec, st, trackingUrl) {
+    const storeName = (st.name || DEFAULT_STORE.name).trim();
+    const svcMeta = getSvcMeta(rec.serviceStatus);
+    const lines = [`*${storeName.toUpperCase()}*`];
+    if ((st.tagline || '').trim()) lines.push(st.tagline.trim());
+    if ((st.address || '').trim()) lines.push(st.address.trim());
+    if ((st.whatsapp || '').trim()) lines.push(`WA Toko: ${st.whatsapp.trim()}`);
+    lines.push('--------------------------------');
+    lines.push('*TANDA TERIMA LAYANAN SERVIS*');
+    lines.push(`No. Nota  : *${rec.invoiceNumber || 'INV-DRAFT'}*`);
+    lines.push(`Tgl Masuk : ${formatDateIndo(rec.date)}`);
+    lines.push(`Pelanggan : ${(rec.customerName || '').trim() || 'Pelanggan Umum'}`);
+    if ((rec.customerPhone || '').trim()) lines.push(`No. HP    : ${rec.customerPhone.trim()}`);
+    lines.push(`Status    : *${svcMeta.label}*`);
+    lines.push('');
+    lines.push('*Detail Unit Diterima:*');
+    if (hasDeviceDetails(rec.device || {})) {
+      if ((rec.device.deviceType || '').trim()) lines.push(`- Unit        : ${rec.device.deviceType.trim()}`);
+      if ((rec.device.serialNumber || '').trim()) lines.push(`- No. Seri/SN : ${rec.device.serialNumber.trim()}`);
+      if ((rec.device.complaint || '').trim()) lines.push(`- Keluhan     : ${rec.device.complaint.trim()}`);
+      if ((rec.device.accessories || '').trim()) lines.push(`- Kelengkapan : ${rec.device.accessories.trim()}`);
+    } else {
+      lines.push('- (Detail perangkat belum diisi)');
+    }
+    if ((rec.estimatedFinish || '').trim()) {
+      lines.push('');
+      lines.push(`Estimasi Selesai: *${rec.estimatedFinish.trim()}*`);
+    }
+    if (Number(rec.amountPaid) > 0) {
+      lines.push(`Uang Muka / DP  : *${formatRupiah(rec.amountPaid)}* (${rec.paymentMethod === 'TRANSFER' ? 'Transfer' : 'Tunai'})`);
+    } else {
+      lines.push('');
+      lines.push('_Biaya servis akan diinformasikan setelah pengecekan teknisi._');
+    }
+    const extraNote = ((rec.technicianNote || '').trim() || (rec.notes || '').trim());
+    if (extraNote) {
+      lines.push('');
+      lines.push(`Catatan: ${extraNote}`);
+    }
+    if (trackingUrl) {
+      lines.push('');
+      lines.push('Pantau progres servis secara realtime:');
+      lines.push(trackingUrl);
+    }
+    if ((st.warrantyNote || '').trim()) {
+      lines.push('');
+      lines.push(`_${st.warrantyNote.trim()}_`);
+    }
+    lines.push('');
+    lines.push(`Harap simpan tanda terima ini sebagai bukti pengambilan unit di *${storeName}*.`);
     return lines.join('\n');
   }
 
@@ -397,8 +563,40 @@
     wrap.style.display = showDeviceSection ? '' : 'none';
     document.getElementById('btnToggleDevice').textContent = showDeviceSection ? 'Sembunyikan' : 'Tampilkan';
 
+    renderDraftServiceProgress();
     renderItemsList();
     renderReceiptPreview();
+  }
+
+  function renderDraftServiceProgress() {
+    const status = SVC_STATUS_META[draft.serviceStatus] ? draft.serviceStatus : 'ANTRI';
+    const meta = getSvcMeta(status);
+    draft.serviceStatus = status;
+    draft.progressPercent = meta.pct;
+    const enabled = draft.trackingEnabled !== false;
+
+    const badge = document.getElementById('draftTrackingBadge');
+    if (badge) {
+      badge.textContent = enabled ? 'LIVE' : 'NONAKTIF';
+      badge.style.background = enabled ? '#EFF6FF' : '#F1F5F9';
+      badge.style.color = enabled ? '#1D4ED8' : '#64748B';
+      badge.style.border = `1px solid ${enabled ? '#BFDBFE' : '#CBD5E1'}`;
+    }
+    const chk = document.getElementById('inputTrackingEnabled');
+    if (chk) chk.checked = enabled;
+    const lbl = document.getElementById('draftSvcStatusLabel');
+    if (lbl) { lbl.textContent = meta.label; lbl.style.color = meta.color; }
+    const pct = document.getElementById('draftSvcProgressPct');
+    if (pct) { pct.textContent = `${meta.pct}%`; pct.style.color = meta.color; }
+    const fill = document.getElementById('draftSvcProgressFill');
+    if (fill) { fill.style.width = `${meta.pct}%`; fill.style.backgroundColor = meta.color; }
+    document.querySelectorAll('#draftSvcStatusGroup .svc-chip').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.svc === status);
+    });
+    const eta = document.getElementById('inputEstimatedFinish');
+    if (eta && document.activeElement !== eta) eta.value = draft.estimatedFinish || '';
+    const note = document.getElementById('inputTechnicianNote');
+    if (note && document.activeElement !== note) note.value = draft.technicianNote || '';
   }
 
   function renderItemsList() {
@@ -487,13 +685,120 @@
       : store;
 
     const storeName = (activeStore.name || DEFAULT_STORE.name).trim();
-    const validItems = draft.items.filter((it) => (it.name || '').trim() || Number(it.unitPrice) > 0);
-    const qrUrl = buildWhatsAppConfirmUrl(activeStore, draft.invoiceNumber);
-    const qrSvg = window.NotaQR ? window.NotaQR.toSvg(qrUrl, 92) : '';
+    const paperEl = document.getElementById('receiptPreview');
+    const btnPrint = document.getElementById('btnPrintReceipt');
+    const btnCopyWa = document.getElementById('btnCopyWaText');
+    if (btnPrint) btnPrint.textContent = previewDocMode === 'TANDA_TERIMA' ? 'Cetak Tanda Terima' : 'Cetak / PDF';
+    if (btnCopyWa) btnCopyWa.textContent = previewDocMode === 'TANDA_TERIMA' ? 'Salin Teks Tanda Terima WA' : 'Salin Teks Nota WhatsApp';
 
     const logoHtml = activeStore.logoDataUrl
       ? `<img class="receipt-logo" src="${escapeHtml(activeStore.logoDataUrl)}" alt="Logo" />`
       : '';
+
+    if (previewDocMode === 'TANDA_TERIMA') {
+      paperEl.classList.add('intake-mode');
+      refreshTrackingUrlForPreview(activeStore);
+      const trackUrl = cachedTrackingUrl || buildFallbackTrackingUrl(activeStore, draft.customerPhone);
+      const qrSvg = window.NotaQR ? window.NotaQR.toSvg(trackUrl, 92) : '';
+      const hasPhone = normalizeWa(draft.customerPhone).length >= 8;
+      const dev = draft.device || {};
+      const extraNote = (draft.technicianNote || '').trim() || (draft.notes || '').trim();
+      const dpHtml = Number(draft.amountPaid) > 0
+        ? `<div class="intake-banner dp"><div><strong style="font-size:10px; letter-spacing:0.05em;">UANG MUKA / DP DITERIMA</strong><div style="font-size:11.5px;">Metode: ${draft.paymentMethod === 'TRANSFER' ? 'Transfer' : 'Tunai'}</div></div><strong class="mono" style="font-size:16px;">${formatRupiah(draft.amountPaid)}</strong></div>`
+        : `<div class="intake-banner">Biaya perbaikan / penggantian sparepart akan dikonfirmasi terlebih dahulu kepada pelanggan setelah proses pengecekan selesai.</div>`;
+      const intakeNoteHtml = extraNote
+        ? `<div class="receipt-notes"><div style="font-size:10px; font-weight:800; letter-spacing:0.05em;">CATATAN PENERIMAAN</div><div style="margin-top:3px;">${escapeHtml(extraNote)}</div></div>`
+        : '';
+      const intakeTermsHtml = (activeStore.warrantyNote || '').trim()
+        ? `<div class="receipt-warranty"><strong>SYARAT &amp; KETENTUAN PENERIMAAN:</strong><br/>${escapeHtml(activeStore.warrantyNote.trim())}</div>`
+        : '';
+
+      paperEl.innerHTML = `
+        <div class="receipt-header">
+          <div class="receipt-store">
+            ${logoHtml}
+            <div>
+              <h3>${escapeHtml(storeName)}</h3>
+              ${(activeStore.tagline || '').trim() ? `<div class="receipt-tagline">${escapeHtml(activeStore.tagline.trim())}</div>` : ''}
+              <div class="receipt-meta-text">
+                ${(activeStore.address || '').trim() ? `${escapeHtml(activeStore.address.trim())}<br/>` : ''}
+                ${(activeStore.whatsapp || '').trim() ? `WhatsApp: ${escapeHtml(activeStore.whatsapp.trim())}` : ''}
+              </div>
+            </div>
+          </div>
+          <div class="receipt-inv-col">
+            <div class="receipt-doc-label">TANDA TERIMA LAYANAN</div>
+            <div class="receipt-inv-no">${escapeHtml(draft.invoiceNumber || 'INV-DRAFT')}</div>
+            <div class="receipt-date">Masuk: ${escapeHtml(formatDateIndo(draft.date))}</div>
+            ${svcBadgeHtml(draft.serviceStatus, getSvcMeta(draft.serviceStatus).pct)}
+          </div>
+        </div>
+
+        <div class="receipt-box">
+          <div class="receipt-cust-grid">
+            <div>
+              <div class="receipt-box-title">Nama Pelanggan</div>
+              <div style="font-weight:800; font-size:13px;">${escapeHtml((draft.customerName || '').trim() || 'Pelanggan Umum')}</div>
+            </div>
+            <div>
+              <div class="receipt-box-title">No. HP / WhatsApp</div>
+              <div class="mono" style="font-size:12.5px;">${escapeHtml((draft.customerPhone || '').trim() || '-')}</div>
+            </div>
+          </div>
+        </div>
+
+        <table class="intake-table">
+          <thead>
+            <tr>
+              <th colspan="2" style="display:flex; justify-content:space-between; align-items:center;">
+                <span>DETAIL UNIT DITERIMA</span>
+                <span style="color:#38bdf8;">KONDISI AWAL</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td class="intake-lbl">Tipe / Merk Unit</td><td><strong>${escapeHtml((dev.deviceType || '').trim() || '-')}</strong></td></tr>
+            <tr><td class="intake-lbl">Nomor Seri (SN)</td><td class="mono">${escapeHtml((dev.serialNumber || '').trim() || '-')}</td></tr>
+            <tr><td class="intake-lbl">Keluhan / Kerusakan</td><td>${escapeHtml((dev.complaint || '').trim() || '-')}</td></tr>
+            <tr><td class="intake-lbl">Kelengkapan</td><td>${escapeHtml((dev.accessories || '').trim() || 'Unit saja')}</td></tr>
+            <tr><td class="intake-lbl">Estimasi Selesai</td><td>${escapeHtml((draft.estimatedFinish || '').trim() || 'Setelah pengecekan teknisi')}</td></tr>
+          </tbody>
+        </table>
+
+        ${dpHtml}
+        ${intakeNoteHtml}
+
+        <div class="qr-card" style="margin-top:12px;">
+          <div class="qr-frame">${qrSvg}</div>
+          <div style="font-size:10.5px; line-height:1.4; min-width:0;">
+            <div style="font-weight:800; color:var(--blue-700);">PANTAU PROGRES SERVIS REALTIME</div>
+            <div style="font-weight:700; color:var(--slate-900); margin:2px 0;">${hasPhone ? 'Scan QR untuk cek status unit Anda' : 'Scan QR lalu masukkan No. WA pelanggan'}</div>
+            <div class="mono" style="font-size:9.5px; color:var(--slate-500); word-break:break-all;">${escapeHtml(trackUrl)}</div>
+          </div>
+        </div>
+
+        <div class="intake-signatures">
+          <div class="intake-sig-box">
+            <div>Yang Menyerahkan,</div>
+            <div class="intake-sig-space"></div>
+            <div class="intake-sig-name">${escapeHtml((draft.customerName || '').trim() || 'Pelanggan')}</div>
+          </div>
+          <div class="intake-sig-box">
+            <div>Penerima / Teknisi,</div>
+            <div class="intake-sig-space"></div>
+            <div class="intake-sig-name">${escapeHtml(storeName)}</div>
+          </div>
+        </div>
+
+        ${intakeTermsHtml}
+      `;
+      return;
+    }
+
+    paperEl.classList.remove('intake-mode');
+    const validItems = draft.items.filter((it) => (it.name || '').trim() || Number(it.unitPrice) > 0);
+    const qrUrl = buildWhatsAppConfirmUrl(activeStore, draft.invoiceNumber);
+    const qrSvg = window.NotaQR ? window.NotaQR.toSvg(qrUrl, 92) : '';
 
     const deviceHtml = hasDeviceDetails(draft.device) ? `
       <div class="receipt-box">
@@ -645,7 +950,254 @@
     return lines;
   }
 
+  async function exportIntakeReceiptImage(isJpeg) {
+    const activeStore = store;
+    const storeName = (activeStore.name || DEFAULT_STORE.name).trim();
+    const trackUrl = await resolveTrackingUrl(activeStore, draft.customerPhone);
+    const width = 820;
+    const padX = 44;
+    const contentW = width - padX * 2;
+    const scale = 2;
+    const dev = draft.device || {};
+    const extraNote = (draft.technicianNote || '').trim() || (draft.notes || '').trim();
+    const hasPhone = normalizeWa(draft.customerPhone).length >= 8;
+
+    const measCanvas = document.createElement('canvas');
+    const mctx = measCanvas.getContext('2d');
+    mctx.font = '13px "Segoe UI", Arial, sans-serif';
+    const warrantyLines = activeStore.warrantyNote ? wrapCanvasText(mctx, activeStore.warrantyNote, contentW) : [];
+    const noteLines = extraNote ? wrapCanvasText(mctx, extraNote, contentW - 28) : [];
+    const detailRows = [
+      ['Tipe / Merk Unit', (dev.deviceType || '').trim() || '-'],
+      ['Nomor Seri (SN)', (dev.serialNumber || '').trim() || '-'],
+      ['Keluhan / Kerusakan', (dev.complaint || '').trim() || '-'],
+      ['Kelengkapan', (dev.accessories || '').trim() || 'Unit saja'],
+      ['Estimasi Selesai', (draft.estimatedFinish || '').trim() || 'Setelah pengecekan teknisi']
+    ].map(([lbl, val]) => ({ lbl, lines: wrapCanvasText(mctx, val, contentW - 220).length ? wrapCanvasText(mctx, val, contentW - 220) : ['-'] }));
+    const unitBoxH = 38 + detailRows.reduce((s, r) => s + Math.max(32, r.lines.length * 19 + 13), 0);
+    const dpH = Number(draft.amountPaid) > 0 ? 64 : 52;
+    const totalH = 148 + 86 + unitBoxH + 18 + dpH + 18 + (noteLines.length ? 42 + noteLines.length * 19 + 16 : 0)
+      + 134 + 20 + 108 + 20 + (warrantyLines.length ? 42 + warrantyLines.length * 18 : 0) + 38;
+
+    const canvas = document.createElement('canvas');
+    canvas.width = width * scale;
+    canvas.height = totalH * scale;
+    const ctx = canvas.getContext('2d');
+    ctx.scale(scale, scale);
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, width, totalH);
+    ctx.fillStyle = '#0F172A';
+    ctx.fillRect(0, 0, width, 7);
+    ctx.fillStyle = '#1D4ED8';
+    ctx.fillRect(0, 7, width, 3);
+
+    // Header
+    ctx.fillStyle = '#0F172A';
+    ctx.font = 'bold 24px "Segoe UI", Arial, sans-serif';
+    ctx.fillText(storeName, padX, 46);
+    let hy = 68;
+    if ((activeStore.tagline || '').trim()) {
+      ctx.fillStyle = '#1D4ED8';
+      ctx.font = 'bold 13px "Segoe UI", Arial, sans-serif';
+      ctx.fillText(activeStore.tagline.trim(), padX, hy);
+      hy += 20;
+    }
+    ctx.fillStyle = '#475569';
+    ctx.font = '13px "Segoe UI", Arial, sans-serif';
+    if ((activeStore.address || '').trim()) {
+      ctx.fillText(activeStore.address.trim().slice(0, 62), padX, hy);
+      hy += 19;
+    }
+    if ((activeStore.whatsapp || '').trim()) ctx.fillText(`WhatsApp: ${activeStore.whatsapp.trim()}`, padX, hy);
+
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#1D4ED8';
+    ctx.font = 'bold 11px "Segoe UI", Arial, sans-serif';
+    ctx.fillText('TANDA TERIMA LAYANAN SERVIS', width - padX, 38);
+    ctx.fillStyle = '#0F172A';
+    ctx.font = 'bold 19px Consolas, monospace';
+    ctx.fillText(draft.invoiceNumber || 'INV-DRAFT', width - padX, 64);
+    ctx.fillStyle = '#475569';
+    ctx.font = '13px "Segoe UI", Arial, sans-serif';
+    ctx.fillText(`Masuk: ${formatDateIndo(draft.date)}`, width - padX, 84);
+    const svcMeta = getSvcMeta(draft.serviceStatus);
+    ctx.fillStyle = svcMeta.color;
+    ctx.font = 'bold 11.5px "Segoe UI", Arial, sans-serif';
+    ctx.fillText(svcMeta.label.toUpperCase(), width - padX, 108);
+    ctx.textAlign = 'left';
+
+    let y = 132;
+    ctx.strokeStyle = '#E2E8F0';
+    ctx.beginPath(); ctx.moveTo(padX, y); ctx.lineTo(width - padX, y); ctx.stroke();
+    y += 18;
+
+    // Customer
+    ctx.fillStyle = '#F8FAFC';
+    ctx.fillRect(padX, y, contentW, 68);
+    ctx.strokeRect(padX, y, contentW, 68);
+    ctx.fillStyle = '#64748B';
+    ctx.font = 'bold 11px "Segoe UI", Arial, sans-serif';
+    ctx.fillText('NAMA PELANGGAN', padX + 16, y + 22);
+    ctx.fillText('NO. HP / WHATSAPP', padX + contentW / 2, y + 22);
+    ctx.fillStyle = '#0F172A';
+    ctx.font = 'bold 15px "Segoe UI", Arial, sans-serif';
+    ctx.fillText((draft.customerName || '').trim() || 'Pelanggan Umum', padX + 16, y + 48);
+    ctx.font = '14px Consolas, monospace';
+    ctx.fillText((draft.customerPhone || '').trim() || '-', padX + contentW / 2, y + 48);
+    y += 86;
+
+    // Unit details table
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(padX, y, contentW, unitBoxH);
+    ctx.strokeStyle = '#CBD5E1';
+    ctx.strokeRect(padX, y, contentW, unitBoxH);
+    ctx.fillStyle = '#0F172A';
+    ctx.fillRect(padX, y, contentW, 36);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = 'bold 11.5px "Segoe UI", Arial, sans-serif';
+    ctx.fillText('DETAIL UNIT DITERIMA', padX + 14, y + 23);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#38BDF8';
+    ctx.fillText('KONDISI AWAL', width - padX - 14, y + 23);
+    ctx.textAlign = 'left';
+
+    let dy = y + 36;
+    detailRows.forEach((r, idx) => {
+      const rh = Math.max(32, r.lines.length * 19 + 13);
+      if (idx % 2 === 1) {
+        ctx.fillStyle = '#F8FAFC';
+        ctx.fillRect(padX + 1, dy, contentW - 2, rh);
+      }
+      ctx.fillStyle = '#64748B';
+      ctx.font = 'bold 12px "Segoe UI", Arial, sans-serif';
+      ctx.fillText(r.lbl, padX + 14, dy + 21);
+      ctx.fillStyle = '#0F172A';
+      ctx.font = idx === 0 ? 'bold 13.5px "Segoe UI", Arial, sans-serif' : idx === 1 ? '13px Consolas, monospace' : '13px "Segoe UI", Arial, sans-serif';
+      let ly = dy + 21;
+      r.lines.forEach((ln) => { ctx.fillText(ln, padX + 200, ly); ly += 19; });
+      if (idx < detailRows.length - 1) {
+        ctx.strokeStyle = '#E2E8F0';
+        ctx.beginPath(); ctx.moveTo(padX + 10, dy + rh); ctx.lineTo(width - padX - 10, dy + rh); ctx.stroke();
+      }
+      dy += rh;
+    });
+    y += unitBoxH + 18;
+
+    // DP or Cost Banner
+    if (Number(draft.amountPaid) > 0) {
+      ctx.fillStyle = '#ECFDF5';
+      ctx.fillRect(padX, y, contentW, dpH);
+      ctx.strokeStyle = '#A7F3D0';
+      ctx.strokeRect(padX, y, contentW, dpH);
+      ctx.fillStyle = '#15803D';
+      ctx.font = 'bold 11px "Segoe UI", Arial, sans-serif';
+      ctx.fillText('UANG MUKA / DP DITERIMA', padX + 16, y + 23);
+      ctx.fillStyle = '#166534';
+      ctx.font = '12.5px "Segoe UI", Arial, sans-serif';
+      ctx.fillText(`Metode: ${draft.paymentMethod === 'TRANSFER' ? 'Transfer' : 'Tunai'}`, padX + 16, y + 45);
+      ctx.textAlign = 'right';
+      ctx.font = 'bold 17px Consolas, monospace';
+      ctx.fillText(formatRupiah(draft.amountPaid), width - padX - 16, y + 40);
+      ctx.textAlign = 'left';
+    } else {
+      ctx.fillStyle = '#EFF6FF';
+      ctx.fillRect(padX, y, contentW, dpH);
+      ctx.strokeStyle = '#BFDBFE';
+      ctx.strokeRect(padX, y, contentW, dpH);
+      ctx.fillStyle = '#1E3A8A';
+      ctx.font = '12.5px "Segoe UI", Arial, sans-serif';
+      ctx.fillText('Biaya perbaikan & sparepart akan diinformasikan setelah pengecekan teknisi selesai.', padX + 16, y + 31);
+    }
+    y += dpH + 18;
+
+    if (noteLines.length) {
+      const h = 34 + noteLines.length * 19;
+      ctx.fillStyle = '#FFFBEB';
+      ctx.fillRect(padX, y, contentW, h);
+      ctx.strokeStyle = '#FDE68A';
+      ctx.strokeRect(padX, y, contentW, h);
+      ctx.fillStyle = '#92400E';
+      ctx.font = 'bold 11px "Segoe UI", Arial, sans-serif';
+      ctx.fillText('CATATAN PENERIMAAN', padX + 14, y + 19);
+      ctx.font = '12.5px "Segoe UI", Arial, sans-serif';
+      let ny = y + 38;
+      noteLines.forEach((l) => { ctx.fillText(l, padX + 14, ny); ny += 19; });
+      y += h + 16;
+    }
+
+    // QR Tracking Box
+    const qrCanvas = document.createElement('canvas');
+    if (window.NotaQR) window.NotaQR.drawToCanvas(qrCanvas, trackUrl, 116, 2);
+    ctx.fillStyle = '#F8FAFC';
+    ctx.fillRect(padX, y, contentW, 134);
+    ctx.strokeStyle = '#E2E8F0';
+    ctx.strokeRect(padX, y, contentW, 134);
+    if (qrCanvas.width) ctx.drawImage(qrCanvas, padX + 14, y + 12, 110, 110);
+    ctx.fillStyle = '#1D4ED8';
+    ctx.font = 'bold 11.5px "Segoe UI", Arial, sans-serif';
+    ctx.fillText('PANTAU PROGRES SERVIS REALTIME', padX + 140, y + 36);
+    ctx.fillStyle = '#0F172A';
+    ctx.font = 'bold 14px "Segoe UI", Arial, sans-serif';
+    ctx.fillText(hasPhone ? 'Scan QR ini untuk memantau status unit Anda' : 'Scan QR lalu masukkan No. WA pelanggan', padX + 140, y + 62);
+    ctx.fillStyle = '#64748B';
+    ctx.font = '11px Consolas, monospace';
+    wrapCanvasText(ctx, trackUrl, contentW - 160).slice(0, 2).forEach((ln, i) => {
+      ctx.fillText(ln, padX + 140, y + 86 + i * 16);
+    });
+    y += 154;
+
+    // Signatures
+    const sigGap = 20;
+    const sigW = (contentW - sigGap) / 2;
+    ctx.fillStyle = '#F8FAFC';
+    ctx.strokeStyle = '#E2E8F0';
+    ctx.fillRect(padX, y, sigW, 108); ctx.strokeRect(padX, y, sigW, 108);
+    ctx.fillRect(padX + sigW + sigGap, y, sigW, 108); ctx.strokeRect(padX + sigW + sigGap, y, sigW, 108);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#475569';
+    ctx.font = '12px "Segoe UI", Arial, sans-serif';
+    ctx.fillText('Yang Menyerahkan,', padX + sigW / 2, y + 24);
+    ctx.fillText('Penerima / Teknisi,', padX + sigW + sigGap + sigW / 2, y + 24);
+    ctx.strokeStyle = '#94A3B8';
+    ctx.beginPath();
+    ctx.moveTo(padX + 26, y + 76); ctx.lineTo(padX + sigW - 26, y + 76);
+    ctx.moveTo(padX + sigW + sigGap + 26, y + 76); ctx.lineTo(padX + contentW - 26, y + 76);
+    ctx.stroke();
+    ctx.fillStyle = '#0F172A';
+    ctx.font = 'bold 12.5px "Segoe UI", Arial, sans-serif';
+    ctx.fillText(((draft.customerName || '').trim() || 'Pelanggan').slice(0, 28), padX + sigW / 2, y + 95);
+    ctx.fillText(storeName.slice(0, 28), padX + sigW + sigGap + sigW / 2, y + 95);
+    ctx.textAlign = 'left';
+    y += 128;
+
+    if (warrantyLines.length) {
+      ctx.strokeStyle = '#E2E8F0';
+      ctx.beginPath(); ctx.moveTo(padX, y); ctx.lineTo(width - padX, y); ctx.stroke();
+      y += 18;
+      ctx.fillStyle = '#64748B';
+      ctx.font = 'bold 11px "Segoe UI", Arial, sans-serif';
+      ctx.fillText('SYARAT & KETENTUAN PENERIMAAN', padX, y);
+      y += 18;
+      ctx.font = '12px "Segoe UI", Arial, sans-serif';
+      warrantyLines.forEach((l) => { ctx.fillText(l, padX, y); y += 18; });
+    }
+
+    const mime = isJpeg ? 'image/jpeg' : 'image/png';
+    const ext = isJpeg ? 'jpg' : 'png';
+    const safeInv = (draft.invoiceNumber || 'Nota').replace(/[^a-zA-Z0-9_-]/g, '_');
+    canvas.toBlob((blob) => {
+      if (!blob) return showToast('Gagal membuat gambar tanda terima.');
+      triggerDownload(blob, `TandaTerima_${safeInv}.${ext}`);
+      showToast(`Gambar TandaTerima_${safeInv}.${ext} berhasil diunduh.`);
+    }, mime, 0.95);
+  }
+
   function exportReceiptImage(isJpeg) {
+    if (previewDocMode === 'TANDA_TERIMA') {
+      exportIntakeReceiptImage(isJpeg);
+      return;
+    }
     const totals = calcTotals(draft);
     const activeStore = store;
     const storeName = (activeStore.name || DEFAULT_STORE.name).trim();
@@ -930,6 +1482,194 @@
     }, 300);
   }
 
+  // Service Warranty Check (90 days from receipt issue date by SN)
+  const WARRANTY_DAYS = 90;
+  const IGNORED_SN_VALUES = new Set(['-', '--', 'NA', 'N/A', 'NONE', 'TIDAKADA', 'TIDAK ADA', 'NULL', '0', '00', '000', '0000']);
+
+  function normalizeSn(raw) {
+    const upper = String(raw || '').trim().toUpperCase();
+    if (!upper || IGNORED_SN_VALUES.has(upper)) return '';
+    const cleaned = upper.replace(/[\s-]+/g, '');
+    if (cleaned.length < 3 || IGNORED_SN_VALUES.has(cleaned)) return '';
+    return cleaned;
+  }
+
+  function parseIsoEpochDay(isoDate) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(isoDate || '').trim());
+    if (!m) return null;
+    const y = Number(m[1]);
+    const mo = Number(m[2]);
+    const d = Number(m[3]);
+    if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+    const dt = new Date(Date.UTC(y, mo - 1, d));
+    if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) return null;
+    return Math.floor(dt.getTime() / 86400000);
+  }
+
+  function addDaysIso(isoDate, days) {
+    const day = parseIsoEpochDay(isoDate);
+    if (day === null) return isoDate;
+    const dt = new Date((day + days) * 86400000);
+    const y = dt.getUTCFullYear();
+    const mo = String(dt.getUTCMonth() + 1).padStart(2, '0');
+    const d = String(dt.getUTCDate()).padStart(2, '0');
+    return `${y}-${mo}-${d}`;
+  }
+
+  function checkWarrantyBySn(sn, referenceDate = todayIso(), excludeReceiptId = null) {
+    const normalizedSn = normalizeSn(sn);
+    if (!normalizedSn) return { status: 'INVALID' };
+    const refDay = parseIsoEpochDay(referenceDate) ?? parseIsoEpochDay(todayIso());
+    if (refDay === null) return { status: 'NOT_FOUND', normalizedSn };
+
+    const candidates = history
+      .filter((r) => r.id !== excludeReceiptId && r.serviceStatus !== 'BATAL')
+      .map((r) => ({
+        rec: r,
+        sn: normalizeSn(r.device && r.device.serialNumber),
+        day: parseIsoEpochDay(r.date),
+        createdAt: Number(r.createdAt || 0)
+      }))
+      .filter((x) => x.sn === normalizedSn && x.day !== null);
+
+    if (!candidates.length) return { status: 'NOT_FOUND', normalizedSn };
+
+    const past = candidates.filter((x) => x.day <= refDay);
+    const pool = past.length ? past : candidates;
+    pool.sort((a, b) => (b.day - a.day) || (b.createdAt - a.createdAt));
+    const chosen = pool[0];
+    const daysElapsed = Math.max(0, refDay - chosen.day);
+    const isActive = daysElapsed < WARRANTY_DAYS;
+    return {
+      status: isActive ? 'ACTIVE' : 'EXPIRED',
+      isActiveWarranty: isActive,
+      matchedReceipt: chosen.rec,
+      normalizedSn,
+      daysElapsed,
+      remainingDays: isActive ? WARRANTY_DAYS - daysElapsed : 0,
+      expiredDaysAgo: isActive ? 0 : daysElapsed - WARRANTY_DAYS,
+      warrantyUntilDate: addDaysIso(chosen.rec.date, WARRANTY_DAYS)
+    };
+  }
+
+  function findActiveWarrantyForReceipts() {
+    const grouped = new Map();
+    for (const rec of history) {
+      if (rec.serviceStatus === 'BATAL') continue;
+      const sn = normalizeSn(rec.device && rec.device.serialNumber);
+      if (!sn) continue;
+      const day = parseIsoEpochDay(rec.date);
+      if (day === null) continue;
+      if (!grouped.has(sn)) grouped.set(sn, []);
+      grouped.get(sn).push({ rec, day, createdAt: Number(rec.createdAt || 0) });
+    }
+    const result = new Map();
+    for (const [sn, entries] of grouped.entries()) {
+      if (entries.length < 2) continue;
+      entries.sort((a, b) => (a.day - b.day) || (a.createdAt - b.createdAt));
+      for (let i = 1; i < entries.length; i += 1) {
+        const cur = entries[i];
+        const prev = entries[i - 1];
+        const daysElapsed = cur.day - prev.day;
+        if (daysElapsed >= 0 && daysElapsed < WARRANTY_DAYS) {
+          result.set(cur.rec.id, {
+            isActiveWarranty: true,
+            matchedReceipt: prev.rec,
+            normalizedSn: sn,
+            daysElapsed,
+            remainingDays: WARRANTY_DAYS - daysElapsed,
+            warrantyUntilDate: addDaysIso(prev.rec.date, WARRANTY_DAYS)
+          });
+        }
+      }
+    }
+    return result;
+  }
+
+  function openReceiptInEditor(rec) {
+    if (!rec) return;
+    draft = JSON.parse(JSON.stringify(rec));
+    isSavedInHistory = true;
+    showDeviceSection = hasDeviceDetails(draft.device || {});
+    renderEditorFields();
+    switchTab('editor');
+    showToast(`Nota ${rec.invoiceNumber} dimuat.`);
+  }
+
+  function renderWarrantyResult(res) {
+    const box = document.getElementById('warrantyResultBox');
+    const clearBtn = document.getElementById('btnClearWarranty');
+    const inputEl = document.getElementById('warrantySnInput');
+    if (!box) return;
+    if (clearBtn) clearBtn.style.display = (inputEl && inputEl.value.trim()) ? '' : 'none';
+
+    if (!res || res.status === 'IDLE') {
+      box.innerHTML = '';
+      return;
+    }
+    if (res.status === 'INVALID') {
+      box.innerHTML = `<div class="warranty-result warranty-notfound">Masukkan nomor seri (SN) yang valid minimal 3 karakter.</div>`;
+      return;
+    }
+    if (res.status === 'NOT_FOUND') {
+      box.innerHTML = `<div class="warranty-result warranty-notfound">Nomor seri <span class="mono"><strong>${escapeHtml(res.normalizedSn)}</strong></span> tidak ditemukan di riwayat nota.</div>`;
+      return;
+    }
+
+    const rec = res.matchedReceipt;
+    const unitText = (rec.device && rec.device.deviceType) || 'Unit Servis';
+    const custText = rec.customerName || 'Pelanggan Umum';
+
+    if (res.status === 'ACTIVE') {
+      box.innerHTML = `
+        <div class="warranty-result warranty-active">
+          <div class="warranty-result-title">MASIH GARANSI SERVIS</div>
+          <div>Kembali <strong>${res.daysElapsed} hari</strong> setelah nota terbit · Sisa garansi <strong>${res.remainingDays} hari</strong></div>
+          <div class="warranty-result-meta">
+            <span class="mono"><strong>${escapeHtml(rec.invoiceNumber)}</strong></span> · ${escapeHtml(custText)}<br/>
+            ${escapeHtml(unitText)} · Terbit: ${escapeHtml(formatDateIndo(rec.date))} · Berlaku s/d: <strong>${escapeHtml(formatDateIndo(res.warrantyUntilDate))}</strong>
+          </div>
+          <div class="warranty-result-actions">
+            <button type="button" class="btn btn-outline btn-sm" id="btnOpenWarrantyReceipt">Lihat Nota Sebelumnya</button>
+          </div>
+        </div>
+      `;
+    } else {
+      box.innerHTML = `
+        <div class="warranty-result warranty-expired">
+          <div class="warranty-result-title">GARANSI SERVIS BERAKHIR</div>
+          <div>Sudah <strong>${res.daysElapsed} hari</strong> sejak nota terbit (lewat <strong>${res.expiredDaysAgo} hari</strong> dari batas ${WARRANTY_DAYS} hari)</div>
+          <div class="warranty-result-meta">
+            <span class="mono"><strong>${escapeHtml(rec.invoiceNumber)}</strong></span> · ${escapeHtml(custText)} · ${escapeHtml(unitText)} · Terbit: ${escapeHtml(formatDateIndo(rec.date))}
+          </div>
+          <div class="warranty-result-actions">
+            <button type="button" class="btn btn-outline btn-sm" id="btnOpenWarrantyReceipt">Lihat Nota Sebelumnya</button>
+          </div>
+        </div>
+      `;
+    }
+
+    const openBtn = document.getElementById('btnOpenWarrantyReceipt');
+    if (openBtn) openBtn.addEventListener('click', () => openReceiptInEditor(rec));
+  }
+
+  function runWarrantyCheck(rawSn) {
+    const inputEl = document.getElementById('warrantySnInput');
+    if (inputEl && typeof rawSn === 'string') inputEl.value = rawSn;
+    const sn = inputEl ? inputEl.value : String(rawSn || '');
+    const res = checkWarrantyBySn(sn);
+    renderWarrantyResult(res);
+    if (res.status === 'ACTIVE') {
+      showToast(`Masih Garansi Servis! Kembali ${res.daysElapsed} hari setelah ${res.matchedReceipt.invoiceNumber} (sisa ${res.remainingDays} hari).`);
+    } else if (res.status === 'EXPIRED') {
+      showToast(`Garansi servis berakhir (${res.daysElapsed} hari sejak ${res.matchedReceipt.invoiceNumber}).`);
+    } else if (res.status === 'NOT_FOUND') {
+      showToast('Nomor seri tidak ditemukan di riwayat nota.');
+    } else if (res.status === 'INVALID') {
+      showToast('Masukkan nomor seri (SN) minimal 3 karakter.');
+    }
+  }
+
   // History
   function renderHistory() {
     let totalBilling = 0;
@@ -946,14 +1686,19 @@
     document.getElementById('historyCollected').textContent = formatRupiah(totalCollected);
     document.getElementById('historyRemaining').textContent = formatRupiah(totalRemaining);
 
+    const activeWarrantyMap = findActiveWarrantyForReceipts();
     const q = document.getElementById('historySearch').value.trim().toLowerCase();
+    const qNorm = normalizeSn(q);
     const filtered = history.filter((r) => {
       if (historyFilter !== 'ALL' && r.paymentStatus !== historyFilter) return false;
       if (!q) return true;
+      const rawSn = (r.device && r.device.serialNumber) || '';
+      const snHit = rawSn.toLowerCase().includes(q) || (qNorm && normalizeSn(rawSn).includes(qNorm));
       return (r.customerName || '').toLowerCase().includes(q)
         || (r.invoiceNumber || '').toLowerCase().includes(q)
         || (r.customerPhone || '').toLowerCase().includes(q)
-        || ((r.device && r.device.deviceType) || '').toLowerCase().includes(q);
+        || ((r.device && r.device.deviceType) || '').toLowerCase().includes(q)
+        || snHit;
     });
 
     const listEl = document.getElementById('historyList');
@@ -965,6 +1710,8 @@
     listEl.innerHTML = filtered.map((rec) => {
       const t = calcTotals(rec);
       const cls = rec.paymentStatus === 'LUNAS' ? 'lunas' : rec.paymentStatus === 'DP' ? 'dp' : 'belum';
+      const snText = (rec.device && rec.device.serialNumber ? String(rec.device.serialNumber).trim() : '');
+      const wInfo = activeWarrantyMap.get(rec.id);
       return `
         <div class="history-card ${cls}" data-id="${escapeHtml(rec.id)}">
           <div>
@@ -974,14 +1721,23 @@
               ${escapeHtml(formatDateIndo(rec.date))} · ${(rec.items || []).length} item · ${rec.paymentMethod === 'TRANSFER' ? 'Transfer' : 'Tunai'}
               ${rec.device && rec.device.deviceType ? ` · ${escapeHtml(rec.device.deviceType)}` : ''}
             </div>
+            ${snText ? `<button type="button" class="warranty-sn-chip mono h-sn" data-sn="${escapeHtml(snText)}">SN: ${escapeHtml(snText)}</button>` : ''}
+            ${wInfo ? `
+              <div class="warranty-card-banner">
+                <span>Masih Garansi Servis · Kembali ${wInfo.daysElapsed} hari dari ${escapeHtml(wInfo.matchedReceipt.invoiceNumber)} (sisa ${wInfo.remainingDays} hari)</span>
+                <button type="button" class="warranty-card-link h-warranty-prev" data-prev-id="${escapeHtml(wInfo.matchedReceipt.id)}">Lihat Nota</button>
+              </div>
+            ` : ''}
           </div>
           <div style="display:flex; align-items:center; gap:14px; flex-wrap:wrap;">
             <div style="text-align:right;">
               <div class="mono" style="font-weight:800; font-size:15px;">${formatRupiah(t.subtotal)}</div>
-              ${statusBadgeHtml(rec.paymentStatus)}
+              ${statusBadgeHtml(rec.paymentStatus)}<br/>
+              ${svcBadgeHtml(rec.serviceStatus, rec.progressPercent)}
             </div>
             <div style="display:flex; gap:6px; flex-wrap:wrap;">
               <button type="button" class="btn btn-outline btn-sm h-edit">Edit / Pratinjau</button>
+              <button type="button" class="btn btn-soft-blue btn-sm h-prog">Progres</button>
               <button type="button" class="btn btn-soft-green btn-sm h-wa">WA</button>
               <button type="button" class="btn btn-ghost-danger btn-sm h-del">Hapus</button>
             </div>
@@ -994,28 +1750,58 @@
       const id = card.dataset.id;
       const rec = history.find((r) => r.id === id);
       if (!rec) return;
-      card.querySelector('.h-edit').addEventListener('click', () => {
-        draft = JSON.parse(JSON.stringify(rec));
-        isSavedInHistory = true;
-        showDeviceSection = hasDeviceDetails(draft.device || {});
-        renderEditorFields();
-        switchTab('editor');
-        showToast(`Nota ${rec.invoiceNumber} dimuat.`);
+      const snBtn = card.querySelector('.h-sn');
+      if (snBtn) {
+        snBtn.addEventListener('click', () => {
+          runWarrantyCheck(snBtn.dataset.sn || '');
+        });
+      }
+      const prevBtn = card.querySelector('.h-warranty-prev');
+      if (prevBtn) {
+        prevBtn.addEventListener('click', () => {
+          const prevRec = history.find((r) => r.id === prevBtn.dataset.prevId);
+          if (prevRec) openReceiptInEditor(prevRec);
+        });
+      }
+      card.querySelector('.h-edit').addEventListener('click', () => openReceiptInEditor(rec));
+      card.querySelector('.h-prog').addEventListener('click', () => {
+        openServiceProgressModal(rec);
       });
       card.querySelector('.h-wa').addEventListener('click', () => {
         openWhatsAppForReceipt(rec, rec.storeSnapshot || store);
       });
       card.querySelector('.h-del').addEventListener('click', () => {
         if (!confirm(`Hapus nota ${rec.invoiceNumber}?`)) return;
+        const phoneToRemove = rec.customerPhone || '';
         history = history.filter((r) => r.id !== id);
         saveJson(STORAGE_KEYS.history, history);
-        if (window.NotaServisSync) window.NotaServisSync.deleteReceipt(id);
+        if (window.NotaServisSync) window.NotaServisSync.deleteReceipt(id, phoneToRemove);
         if (draft.id === id) isSavedInHistory = false;
         renderHeader();
         renderHistory();
         showToast('Nota dihapus dari riwayat.');
       });
     });
+  }
+
+  function openServiceProgressModal(rec) {
+    const modal = document.getElementById('serviceProgressModal');
+    if (!modal || !rec) return;
+    svcModalTargetId = rec.id;
+    svcModalStatus = SVC_STATUS_META[rec.serviceStatus] ? rec.serviceStatus : 'ANTRI';
+    const meta = getSvcMeta(svcModalStatus);
+    document.getElementById('svcModalMeta').textContent =
+      `${rec.invoiceNumber} · ${(rec.device && rec.device.deviceType) || 'Unit Servis'}`;
+    document.getElementById('svcModalEta').value = rec.estimatedFinish || '';
+    document.getElementById('svcModalNote').value = rec.technicianNote || '';
+    document.getElementById('svcModalEnabled').checked = rec.trackingEnabled !== false;
+    const fill = document.getElementById('svcModalFill');
+    fill.style.width = `${meta.pct}%`;
+    fill.style.backgroundColor = meta.color;
+    document.querySelectorAll('#svcModalStatusGroup .svc-chip').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.svc === svcModalStatus);
+    });
+    modal.classList.add('open');
   }
 
   // Bookkeeping Engine (Mirrors Android BookkeepingEngine.kt)
@@ -1480,15 +2266,132 @@ ${expTableHtml}
       renderReceiptPreview();
     });
 
+    // Service progress controls (editor)
+    document.getElementById('inputTrackingEnabled').addEventListener('change', (e) => {
+      draft.trackingEnabled = Boolean(e.target.checked);
+      renderDraftServiceProgress();
+    });
+    document.querySelectorAll('#draftSvcStatusGroup .svc-chip').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        draft.serviceStatus = btn.dataset.svc;
+        draft.progressPercent = getSvcMeta(draft.serviceStatus).pct;
+        renderDraftServiceProgress();
+        if (previewDocMode === 'TANDA_TERIMA') renderReceiptPreview();
+      });
+    });
+    document.getElementById('inputEstimatedFinish').addEventListener('input', (e) => {
+      draft.estimatedFinish = e.target.value.slice(0, 40);
+      if (previewDocMode === 'TANDA_TERIMA') renderReceiptPreview();
+    });
+    document.getElementById('inputTechnicianNote').addEventListener('input', (e) => {
+      draft.technicianNote = e.target.value.slice(0, 1000);
+      if (previewDocMode === 'TANDA_TERIMA') renderReceiptPreview();
+    });
+    document.getElementById('btnCopyTrackingLink').addEventListener('click', () => {
+      copyTrackingLinkFor(draft.customerPhone);
+    });
+    document.getElementById('btnShareTrackingWa').addEventListener('click', () => {
+      shareTrackingLinkWaFor(draft);
+    });
+    document.querySelectorAll('#previewDocModeGroup .seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        previewDocMode = btn.dataset.docMode === 'TANDA_TERIMA' ? 'TANDA_TERIMA' : 'NOTA';
+        document.querySelectorAll('#previewDocModeGroup .seg-btn').forEach((b) => {
+          b.classList.toggle('active', b === btn);
+        });
+        renderReceiptPreview();
+      });
+    });
+
+    // Service progress modal (history quick update)
+    const svcModal = document.getElementById('serviceProgressModal');
+    if (svcModal) {
+      document.querySelectorAll('#svcModalStatusGroup .svc-chip').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          svcModalStatus = btn.dataset.svc;
+          const meta = getSvcMeta(svcModalStatus);
+          const fill = document.getElementById('svcModalFill');
+          fill.style.width = `${meta.pct}%`;
+          fill.style.backgroundColor = meta.color;
+          document.querySelectorAll('#svcModalStatusGroup .svc-chip').forEach((b) => {
+            b.classList.toggle('active', b === btn);
+          });
+        });
+      });
+      document.getElementById('btnCloseSvcModal').addEventListener('click', () => svcModal.classList.remove('open'));
+      svcModal.addEventListener('click', (e) => {
+        if (e.target === svcModal) svcModal.classList.remove('open');
+      });
+      document.getElementById('btnSvcModalCopy').addEventListener('click', () => {
+        const rec = history.find((r) => r.id === svcModalTargetId);
+        if (rec) copyTrackingLinkFor(rec.customerPhone);
+      });
+      document.getElementById('btnSvcModalWa').addEventListener('click', () => {
+        const rec = history.find((r) => r.id === svcModalTargetId);
+        if (!rec) return;
+        const previewRec = Object.assign({}, rec, {
+          serviceStatus: svcModalStatus,
+          progressPercent: getSvcMeta(svcModalStatus).pct,
+          estimatedFinish: document.getElementById('svcModalEta').value.trim(),
+          technicianNote: document.getElementById('svcModalNote').value.trim(),
+          trackingEnabled: document.getElementById('svcModalEnabled').checked
+        });
+        shareTrackingLinkWaFor(previewRec);
+      });
+      document.getElementById('btnSaveSvcModal').addEventListener('click', () => {
+        const idx = history.findIndex((r) => r.id === svcModalTargetId);
+        if (idx < 0) return;
+        const existing = history[idx];
+        const now = Date.now();
+        const note = document.getElementById('svcModalNote').value.trim().slice(0, 1000);
+        const eta = document.getElementById('svcModalEta').value.trim().slice(0, 40);
+        const enabled = document.getElementById('svcModalEnabled').checked;
+        const updated = Object.assign({}, existing, {
+          serviceStatus: svcModalStatus,
+          progressPercent: getSvcMeta(svcModalStatus).pct,
+          technicianNote: note,
+          estimatedFinish: eta,
+          trackingEnabled: enabled,
+          serviceTimeline: appendTimelineIfChanged(existing.serviceTimeline, svcModalStatus, note, now),
+          updatedAt: now
+        });
+        history[idx] = updated;
+        saveJson(STORAGE_KEYS.history, history);
+        if (draft.id === updated.id) {
+          draft = JSON.parse(JSON.stringify(updated));
+          renderDraftServiceProgress();
+        }
+        if (window.NotaServisSync) window.NotaServisSync.pushReceipt(updated, existing.customerPhone);
+        svcModal.classList.remove('open');
+        renderHistory();
+        showToast(`Progres ${updated.invoiceNumber}: ${getSvcMeta(svcModalStatus).short} (${updated.progressPercent}%).`);
+      });
+    }
+
     document.getElementById('btnSaveHistory').addEventListener('click', () => {
       const copy = JSON.parse(JSON.stringify(draft));
-      copy.updatedAt = Date.now();
-      copy.storeSnapshot = Object.assign({}, store);
+      const now = Date.now();
       const idx = history.findIndex((r) => r.id === copy.id);
+      const existing = idx >= 0 ? history[idx] : null;
+      const svcStatus = SVC_STATUS_META[copy.serviceStatus] ? copy.serviceStatus : 'ANTRI';
+      copy.serviceStatus = svcStatus;
+      copy.progressPercent = getSvcMeta(svcStatus).pct;
+      copy.technicianNote = String(copy.technicianNote || '').trim().slice(0, 1000);
+      copy.estimatedFinish = String(copy.estimatedFinish || '').trim().slice(0, 40);
+      copy.trackingEnabled = copy.trackingEnabled !== false;
+      copy.serviceTimeline = appendTimelineIfChanged(
+        (copy.serviceTimeline && copy.serviceTimeline.length) ? copy.serviceTimeline : (existing ? existing.serviceTimeline : []),
+        svcStatus,
+        copy.technicianNote,
+        now
+      );
+      copy.updatedAt = now;
+      copy.storeSnapshot = Object.assign({}, store);
       if (idx >= 0) history[idx] = copy;
       else history.unshift(copy);
+      draft = JSON.parse(JSON.stringify(copy));
       saveJson(STORAGE_KEYS.history, history);
-      if (window.NotaServisSync) window.NotaServisSync.pushReceipt(copy);
+      if (window.NotaServisSync) window.NotaServisSync.pushReceipt(copy, existing ? existing.customerPhone : null);
       isSavedInHistory = true;
       renderHeader();
       renderEditorFields();
@@ -1499,18 +2402,58 @@ ${expTableHtml}
     document.getElementById('btnPrintReceipt').addEventListener('click', () => window.print());
     document.getElementById('btnDownloadPng').addEventListener('click', () => exportReceiptImage(false));
     document.getElementById('btnDownloadJpg').addEventListener('click', () => exportReceiptImage(true));
-    document.getElementById('btnShareWhatsApp').addEventListener('click', () => openWhatsAppForReceipt(draft, store));
-    document.getElementById('btnCopyWaText').addEventListener('click', () => {
-      const text = buildWhatsAppMessage(draft, store);
+    document.getElementById('btnShareWhatsApp').addEventListener('click', async () => {
+      if (previewDocMode === 'TANDA_TERIMA') {
+        const trackUrl = await resolveTrackingUrl(store, draft.customerPhone);
+        const msg = buildIntakeWhatsAppMessage(draft, store, trackUrl);
+        const phone = normalizeWa(draft.customerPhone);
+        const url = phone
+          ? `https://wa.me/${phone}?text=${encodeURIComponent(msg)}`
+          : `https://wa.me/?text=${encodeURIComponent(msg)}`;
+        window.open(url, '_blank', 'noopener,noreferrer');
+      } else {
+        openWhatsAppForReceipt(draft, store);
+      }
+    });
+    document.getElementById('btnCopyWaText').addEventListener('click', async () => {
+      const text = previewDocMode === 'TANDA_TERIMA'
+        ? buildIntakeWhatsAppMessage(draft, store, await resolveTrackingUrl(store, draft.customerPhone))
+        : buildWhatsAppMessage(draft, store);
       if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text).then(() => showToast('Teks nota disalin untuk WhatsApp.')).catch(() => showToast('Gagal menyalin teks.'));
+        navigator.clipboard.writeText(text).then(() => showToast(
+          previewDocMode === 'TANDA_TERIMA' ? 'Teks tanda terima disalin untuk WhatsApp.' : 'Teks nota disalin untuk WhatsApp.'
+        )).catch(() => showToast('Gagal menyalin teks.'));
       } else {
         showToast('Salin teks tidak didukung di browser ini.');
       }
     });
 
-    // History filters
+    // History filters & Warranty check
     document.getElementById('historySearch').addEventListener('input', renderHistory);
+    const btnCheckWarranty = document.getElementById('btnCheckWarranty');
+    const btnClearWarranty = document.getElementById('btnClearWarranty');
+    const warrantySnInput = document.getElementById('warrantySnInput');
+    if (btnCheckWarranty) {
+      btnCheckWarranty.addEventListener('click', () => runWarrantyCheck());
+    }
+    if (btnClearWarranty) {
+      btnClearWarranty.addEventListener('click', () => {
+        if (warrantySnInput) warrantySnInput.value = '';
+        renderWarrantyResult({ status: 'IDLE' });
+      });
+    }
+    if (warrantySnInput) {
+      warrantySnInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          runWarrantyCheck();
+        }
+      });
+      warrantySnInput.addEventListener('input', () => {
+        if (btnClearWarranty) btnClearWarranty.style.display = warrantySnInput.value.trim() ? '' : 'none';
+        if (!warrantySnInput.value.trim()) renderWarrantyResult({ status: 'IDLE' });
+      });
+    }
     document.querySelectorAll('#historyStatusGroup .seg-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         historyFilter = btn.dataset.filter;
@@ -1694,14 +2637,25 @@ ${expTableHtml}
       reader.readAsText(file);
     });
 
-    // PWA Install Prompt
+    // PWA Install Prompt (disabled in web preview mode)
+    const isWebPreviewMode = () => document.body.classList.contains('preview-readonly');
     window.addEventListener('beforeinstallprompt', (e) => {
       e.preventDefault();
+      if (isWebPreviewMode()) {
+        const installBtn = document.getElementById('btnInstallPwa');
+        if (installBtn) {
+          installBtn.disabled = true;
+          installBtn.setAttribute('aria-disabled', 'true');
+          installBtn.setAttribute('tabindex', '-1');
+          installBtn.title = 'Tombol instal dinonaktifkan di mode web preview';
+        }
+        return;
+      }
       deferredInstallPrompt = e;
       document.getElementById('btnInstallPwa').style.display = '';
     });
     document.getElementById('btnInstallPwa').addEventListener('click', async () => {
-      if (!deferredInstallPrompt) return;
+      if (isWebPreviewMode() || !deferredInstallPrompt) return;
       deferredInstallPrompt.prompt();
       await deferredInstallPrompt.userChoice;
       deferredInstallPrompt = null;
@@ -2117,8 +3071,8 @@ ${expTableHtml}
     const isDesktopApp = !!(window.notaServisDesktop && typeof window.notaServisDesktop.getAppVersion === 'function');
     const isHttp = window.location.protocol === 'http:' || window.location.protocol === 'https:';
     const previewParam = new URLSearchParams(window.location.search).get('preview');
-    const isWebPreviewReadOnly = !isDesktopApp && (isHttp || previewParam === '1');
-    if (!isWebPreviewReadOnly) return;
+    const isWebPreview = !isDesktopApp && (isHttp || previewParam === '1');
+    if (!isWebPreview) return;
 
     document.body.classList.add('preview-readonly');
 
@@ -2128,67 +3082,27 @@ ${expTableHtml}
       banner.id = 'previewReadonlyBanner';
       banner.className = 'preview-readonly-banner no-print';
       banner.setAttribute('role', 'status');
-      banner.textContent = 'Mode Preview (Hanya Lihat) — Semua tombol aksi dinonaktifkan kecuali tombol navigasi.';
+      banner.textContent = 'Mode Web Preview — Semua tombol aktif, kecuali tombol instal.';
       content.insertBefore(banner, content.firstChild);
     }
 
-    const isNavAllowed = (el) => {
-      if (!el || !el.closest) return false;
-      return !!(el.closest('.sidebar .nav-btn') || el.closest('#brandHome'));
-    };
+    const installBtn = document.getElementById('btnInstallPwa');
+    if (installBtn) {
+      installBtn.disabled = true;
+      installBtn.setAttribute('aria-disabled', 'true');
+      installBtn.setAttribute('tabindex', '-1');
+      installBtn.title = 'Tombol instal dinonaktifkan di mode web preview';
+    }
 
-    const lockControls = (root) => {
-      const scope = root && root.querySelectorAll ? root : document;
-      const nodes = scope.querySelectorAll('button, input, select, textarea, label.btn, summary, a');
-      nodes.forEach((el) => {
-        if (isNavAllowed(el)) return;
-        const tag = el.tagName;
-        if (tag === 'BUTTON' || tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') {
-          el.disabled = true;
-        }
-        el.setAttribute('aria-disabled', 'true');
-        el.setAttribute('tabindex', '-1');
-      });
-    };
-
-    lockControls(document);
-
-    const observer = new MutationObserver((mutations) => {
-      for (const m of mutations) {
-        if (m.addedNodes && m.addedNodes.length) {
-          m.addedNodes.forEach((node) => {
-            if (node.nodeType === 1) {
-              if (node.matches && node.matches('button, input, select, textarea, label.btn, summary, a') && !isNavAllowed(node)) {
-                const tag = node.tagName;
-                if (tag === 'BUTTON' || tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') {
-                  node.disabled = true;
-                }
-                node.setAttribute('aria-disabled', 'true');
-                node.setAttribute('tabindex', '-1');
-              }
-              lockControls(node);
-            }
-          });
-        }
-      }
-    });
-    observer.observe(document.body, { childList: true, subtree: true });
-
-    const blockNonNavEvent = (e) => {
+    const blockInstallEvent = (e) => {
       const target = e.target;
-      if (isNavAllowed(target)) return;
-      if (e.type === 'keydown') {
-        const navScrollKeys = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', 'Home', 'End', 'Tab'];
-        if (navScrollKeys.includes(e.key)) return;
-      }
-      if (target && target.closest && target.closest('button, input, select, textarea, label.btn, summary, a, [role="button"]')) {
+      if (target && target.closest && target.closest('#btnInstallPwa')) {
         e.preventDefault();
         e.stopPropagation();
       }
     };
-
-    ['click', 'change', 'input', 'submit', 'keydown'].forEach((evt) => {
-      document.addEventListener(evt, blockNonNavEvent, true);
+    ['click', 'keydown'].forEach((evt) => {
+      document.addEventListener(evt, blockInstallEvent, true);
     });
   }
 

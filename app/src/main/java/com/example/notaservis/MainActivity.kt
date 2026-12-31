@@ -445,6 +445,7 @@ fun NotaServisMainScreen(
                                 ReceiptEditorContent(
                                     uiState = uiState,
                                     viewModel = viewModel,
+                                    ownerUid = syncState.user?.uid,
                                     showMobilePreviewButton = false,
                                     modifier = Modifier.weight(0.55f)
                                 )
@@ -455,6 +456,7 @@ fun NotaServisMainScreen(
                                     isSavedInHistory = uiState.isSavedInHistory,
                                     onSaveToHistory = { viewModel.saveCurrentDraftToHistory() },
                                     onNotify = { viewModel.showToast(it) },
+                                    ownerUid = syncState.user?.uid,
                                     modifier = Modifier
                                         .weight(0.45f)
                                         .fillMaxHeight()
@@ -468,8 +470,12 @@ fun NotaServisMainScreen(
                             HistoryScreen(
                                 history = uiState.history,
                                 store = uiState.store,
+                                ownerUid = syncState.user?.uid,
                                 onLoadReceipt = { rec, openPreview ->
                                     viewModel.loadFromHistory(rec, openPreview)
+                                },
+                                onUpdateServiceProgress = { id, status, note, eta, enabled ->
+                                    viewModel.updateReceiptServiceProgress(id, status, note, eta, enabled)
                                 },
                                 onDeleteReceipt = { id -> viewModel.deleteFromHistory(id) },
                                 onCreateNew = { viewModel.createNewDraft() },
@@ -524,6 +530,7 @@ fun NotaServisMainScreen(
                         ReceiptEditorContent(
                             uiState = uiState,
                             viewModel = viewModel,
+                            ownerUid = syncState.user?.uid,
                             showMobilePreviewButton = true
                         )
                     }
@@ -534,6 +541,7 @@ fun NotaServisMainScreen(
                             isSavedInHistory = uiState.isSavedInHistory,
                             onSaveToHistory = { viewModel.saveCurrentDraftToHistory() },
                             onNotify = { viewModel.showToast(it) },
+                            ownerUid = syncState.user?.uid,
                             modifier = Modifier.fillMaxSize()
                         )
                     }
@@ -541,8 +549,12 @@ fun NotaServisMainScreen(
                         HistoryScreen(
                             history = uiState.history,
                             store = uiState.store,
+                            ownerUid = syncState.user?.uid,
                             onLoadReceipt = { rec, openPreview ->
                                 viewModel.loadFromHistory(rec, openPreview)
+                            },
+                            onUpdateServiceProgress = { id, status, note, eta, enabled ->
+                                viewModel.updateReceiptServiceProgress(id, status, note, eta, enabled)
                             },
                             onDeleteReceipt = { id -> viewModel.deleteFromHistory(id) },
                             onCreateNew = { viewModel.createNewDraft() },
@@ -593,6 +605,7 @@ fun NotaServisMainScreen(
 private fun ReceiptEditorContent(
     uiState: MainUiState,
     viewModel: MainViewModel,
+    ownerUid: String?,
     showMobilePreviewButton: Boolean,
     modifier: Modifier = Modifier
 ) {
@@ -625,6 +638,11 @@ private fun ReceiptEditorContent(
         onPaymentMethodChange = { method -> viewModel.updatePaymentMethod(method) },
         onPaymentStatusChange = { status -> viewModel.updatePaymentStatus(status) },
         onNotesChange = { notes -> viewModel.updateNotes(notes) },
+        ownerUid = ownerUid,
+        onServiceStatusChange = { status -> viewModel.updateServiceStatus(status) },
+        onTechnicianNoteChange = { note -> viewModel.updateTechnicianNote(note) },
+        onEstimatedFinishChange = { eta -> viewModel.updateEstimatedFinish(eta) },
+        onTrackingEnabledChange = { enabled -> viewModel.updateTrackingEnabled(enabled) },
         onSaveToHistory = { viewModel.saveCurrentDraftToHistory() },
         onOpenPreview = { viewModel.selectTab(AppTab.PREVIEW) },
         onNotify = { viewModel.showToast(it) },

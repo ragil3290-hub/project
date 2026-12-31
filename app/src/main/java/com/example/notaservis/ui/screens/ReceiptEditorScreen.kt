@@ -93,11 +93,13 @@ import com.example.notaservis.data.model.ItemCategory
 import com.example.notaservis.data.model.LineItem
 import com.example.notaservis.data.model.PaymentMethod
 import com.example.notaservis.data.model.PaymentStatus
+import com.example.notaservis.data.model.ServiceStatus
 import com.example.notaservis.data.model.StoreProfile
 import com.example.notaservis.domain.ReceiptFormatters
 import com.example.notaservis.ui.MainUiState
 import com.example.notaservis.ui.components.PaymentStatusBadge
 import com.example.notaservis.ui.components.SectionHeaderRow
+import com.example.notaservis.ui.components.ServiceProgressCard
 import com.example.notaservis.ui.components.StoreLogoBox
 import com.example.notaservis.ui.theme.AppColors
 import com.example.notaservis.ui.theme.JetBrainsMonoFamily
@@ -129,6 +131,11 @@ fun ReceiptEditorScreen(
     onPaymentMethodChange: (PaymentMethod) -> Unit,
     onPaymentStatusChange: (PaymentStatus) -> Unit,
     onNotesChange: (String) -> Unit,
+    ownerUid: String? = null,
+    onServiceStatusChange: (ServiceStatus) -> Unit = {},
+    onTechnicianNoteChange: (String) -> Unit = {},
+    onEstimatedFinishChange: (String) -> Unit = {},
+    onTrackingEnabledChange: (Boolean) -> Unit = {},
     onSaveToHistory: () -> Unit,
     onOpenPreview: () -> Unit,
     onNotify: (String) -> Unit,
@@ -961,6 +968,18 @@ fun ReceiptEditorScreen(
                 modifier = Modifier.testTag("receipt_notes_input")
             )
         }
+
+        // Section 5: Progres Servis (Realtime Customer Tracking)
+        ServiceProgressCard(
+            record = draft,
+            store = store,
+            ownerUid = ownerUid,
+            onServiceStatusChange = onServiceStatusChange,
+            onTechnicianNoteChange = onTechnicianNoteChange,
+            onEstimatedFinishChange = onEstimatedFinishChange,
+            onTrackingEnabledChange = onTrackingEnabledChange,
+            onNotify = onNotify
+        )
 
         // Bottom Action Dock
         Row(

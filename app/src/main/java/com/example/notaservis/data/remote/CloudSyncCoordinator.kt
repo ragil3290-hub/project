@@ -303,6 +303,16 @@ class CloudSyncCoordinator(
                 }
             }
 
+            // Ensure recent receipts with WA number are mirrored to publicTracking
+            val mergedForTracking = (remoteReceiptMap + localReceiptMap.filterKeys { it !in remoteReceiptMap })
+                .values
+                .filter { it.trackingEnabled && it.customerPhone.isNotBlank() }
+                .sortedByDescending { it.updatedAt }
+                .take(20)
+            for (rec in mergedForTracking) {
+                cloudRepository.upsertPublicTrackingUnit(uid, rec, localStore)
+            }
+
             val remoteExpenseMap = remoteExpenses.associateBy { it.id }
             val localExpenseMap = localExpenses.associateBy { it.id }
 
@@ -355,13 +365,26 @@ class CloudSyncCoordinator(
         }
     }
 
-    fun pushReceipt(record: ReceiptRecord) {
+    fun pushReceipt(record: ReceiptRecord, previousPhone: String? = null) {
         val uid = activeUid ?: return
         scope.launch {
             _syncState.update { it.copy(status = CloudSyncStatus.SYNCING) }
             val result = cloudRepository.upsertReceipt(uid, record)
             result.onSuccess {
                 knownCloudReceiptIds.add(record.id)
+                val store = repository.storeProfile.first()
+                if (!previousPhone.isNullOrBlank()) {
+                    val prevKey = com.example.notaservis.domain.ServiceTrackingUtils.computeTrackingKey(uid, previousPhone)
+                    val nextKey = com.example.notaservis.domain.ServiceTrackingUtils.computeTrackingKey(uid, record.customerPhone)
+                    if (prevKey != null && prevKey != nextKey) {
+                        cloudRepository.removePublicTrackingUnit(uid, record.id, previousPhone)
+                    }
+                }
+                if (record.trackingEnabled && record.customerPhone.isNotBlank()) {
+                    cloudRepository.upsertPublicTrackingUnit(uid, record, store)
+                } else {
+                    cloudRepository.removePublicTrackingUnit(uid, record.id, record.customerPhone)
+                }
                 _syncState.update {
                     it.copy(status = CloudSyncStatus.SYNCED, lastSyncedAt = nowTimeText(), message = null)
                 }
@@ -376,7 +399,7 @@ class CloudSyncCoordinator(
         }
     }
 
-    fun deleteReceipt(id: String) {
+    fun deleteReceipt(id: String, customerPhone: String = "") {
         val uid = activeUid ?: return
         pendingDeleteReceiptIds.add(id)
         scope.launch {
@@ -385,6 +408,9 @@ class CloudSyncCoordinator(
             pendingDeleteReceiptIds.remove(id)
             result.onSuccess {
                 knownCloudReceiptIds.remove(id)
+                if (customerPhone.isNotBlank()) {
+                    cloudRepository.removePublicTrackingUnit(uid, id, customerPhone)
+                }
                 _syncState.update {
                     it.copy(status = CloudSyncStatus.SYNCED, lastSyncedAt = nowTimeText(), message = null)
                 }

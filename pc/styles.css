@@ -1149,7 +1149,7 @@ textarea {
   }
 }
 
-/* Read-only Web Preview Mode */
+/* Web Preview Mode (only install button disabled) */
 .preview-readonly-banner {
   background: var(--blue-50);
   color: var(--blue-800);
@@ -1165,31 +1165,292 @@ textarea {
   line-height: 1.4;
 }
 
-body.preview-readonly .topbar-actions button,
-body.preview-readonly .topbar-actions .btn,
-body.preview-readonly .content button,
-body.preview-readonly .content input,
-body.preview-readonly .content select,
-body.preview-readonly .content textarea,
-body.preview-readonly .content label.btn,
-body.preview-readonly .content summary,
-body.preview-readonly .content a,
-body.preview-readonly .modal button,
-body.preview-readonly .modal input,
-body.preview-readonly .modal select,
-body.preview-readonly .modal textarea {
-  opacity: 0.52 !important;
+body.preview-readonly #btnInstallPwa {
+  opacity: 0.45 !important;
   cursor: not-allowed !important;
   pointer-events: none !important;
-  filter: grayscale(0.25);
+  filter: grayscale(0.35);
 }
 
-body.preview-readonly .sidebar .nav-btn,
-body.preview-readonly #brandHome {
-  opacity: 1 !important;
-  cursor: pointer !important;
-  pointer-events: auto !important;
-  filter: none !important;
+/* Service Progress Tracking UI */
+.svc-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--slate-50);
+  border: 1px solid var(--slate-200);
+  border-radius: 12px;
+  padding: 10px 12px;
+  font-size: 13px;
+  margin-bottom: 12px;
+  cursor: pointer;
+}
+.svc-toggle-row input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--blue-700);
+  flex-shrink: 0;
+}
+.svc-progress-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+}
+.svc-progress-track {
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--slate-200);
+  overflow: hidden;
+  margin-bottom: 12px;
+}
+.svc-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--blue-700);
+  transition: width 0.25s ease, background-color 0.25s ease;
+}
+.svc-chip-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.svc-chip {
+  border: 1px solid var(--slate-300);
+  background: #fff;
+  color: var(--slate-700);
+  font-size: 12px;
+  font-weight: 700;
+  padding: 7px 11px;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.svc-chip:hover {
+  border-color: var(--blue-300);
+  background: var(--blue-50);
+}
+.svc-chip.active {
+  background: var(--blue-700);
+  border-color: var(--blue-700);
+  color: #fff;
+}
+.svc-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--slate-200);
+  background: var(--slate-100);
+  color: var(--slate-700);
+  margin-top: 4px;
+}
+.svc-badge.antri { background: var(--slate-100); border-color: var(--slate-300); color: var(--slate-700); }
+.svc-badge.pengecekan { background: var(--blue-50); border-color: var(--blue-200); color: var(--blue-700); }
+.svc-badge.menunggu_part { background: var(--amber-50); border-color: var(--amber-200); color: var(--amber-700); }
+.svc-badge.proses_servis { background: var(--blue-100); border-color: var(--blue-300); color: var(--blue-800); }
+.svc-badge.siap_diambil, .svc-badge.selesai { background: var(--emerald-50); border-color: var(--emerald-200); color: var(--emerald-700); }
+.svc-badge.batal { background: var(--red-50); border-color: var(--red-200); color: var(--red-700); }
+
+/* Document Mode Switcher & Intake Receipt (Tanda Terima Layanan) */
+.doc-mode-switcher {
+  margin-bottom: 10px;
+  background: #fff;
+  border: 1px solid var(--slate-200);
+  border-radius: 12px;
+  padding: 4px;
+}
+.receipt-paper.intake-mode {
+  border-top: 6px solid var(--slate-900);
+  box-shadow: inset 0 3px 0 var(--blue-700), 0 8px 28px rgba(15, 23, 42, 0.08);
+}
+.intake-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 12px;
+  border: 1px solid var(--slate-200);
+  border-radius: 10px;
+  overflow: hidden;
+  font-size: 12.5px;
+}
+.intake-table th {
+  background: var(--slate-900);
+  color: #fff;
+  text-align: left;
+  padding: 8px 10px;
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+}
+.intake-table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--slate-100);
+  vertical-align: top;
+}
+.intake-table tr:nth-child(even) td {
+  background: var(--slate-50);
+}
+.intake-table .intake-lbl {
+  width: 36%;
+  color: var(--slate-600);
+  font-weight: 700;
+  font-size: 11.5px;
+}
+.intake-banner {
+  margin-top: 12px;
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 12px;
+  line-height: 1.45;
+  background: var(--blue-50);
+  border: 1px solid var(--blue-200);
+  color: #1e3a8a;
+}
+.intake-banner.dp {
+  background: var(--emerald-50);
+  border-color: var(--emerald-200);
+  color: #166534;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+.intake-signatures {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin-top: 14px;
+}
+.intake-sig-box {
+  background: var(--slate-50);
+  border: 1px solid var(--slate-200);
+  border-radius: 10px;
+  padding: 10px 12px;
+  text-align: center;
+  font-size: 11px;
+  color: var(--slate-600);
+}
+.intake-sig-space {
+  height: 44px;
+  border-bottom: 1px solid var(--slate-400);
+  margin: 0 10px 6px;
+}
+.intake-sig-name {
+  font-weight: 800;
+  font-size: 11.5px;
+  color: var(--slate-900);
+}
+
+/* Service Warranty Check (90 Days by SN) */
+.warranty-card {
+  border: 1px solid var(--slate-200);
+}
+.warranty-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.warranty-title {
+  font-size: 14.5px;
+  font-weight: 800;
+  color: var(--slate-900);
+}
+.warranty-sub {
+  font-size: 12px;
+  color: var(--slate-500);
+  margin-top: 2px;
+}
+.warranty-input-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.warranty-input-row input {
+  flex: 1 1 220px;
+  text-transform: uppercase;
+}
+.warranty-result {
+  margin-top: 12px;
+  border-radius: 12px;
+  padding: 12px 14px;
+  font-size: 13px;
+  line-height: 1.45;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.warranty-result.warranty-active {
+  background: var(--emerald-50);
+  border: 1px solid var(--emerald-200);
+  color: var(--emerald-800);
+}
+.warranty-result.warranty-expired {
+  background: var(--amber-50);
+  border: 1px solid var(--amber-200);
+  color: var(--amber-700);
+}
+.warranty-result.warranty-notfound {
+  background: var(--slate-50);
+  border: 1px solid var(--slate-200);
+  color: var(--slate-700);
+}
+.warranty-result-title {
+  font-weight: 800;
+  font-size: 13px;
+  letter-spacing: 0.3px;
+}
+.warranty-result-meta {
+  font-size: 12.5px;
+  color: var(--slate-700);
+}
+.warranty-result-actions {
+  margin-top: 4px;
+}
+.warranty-sn-chip {
+  display: inline-flex;
+  align-items: center;
+  margin-top: 5px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--blue-200);
+  background: var(--blue-50);
+  color: var(--blue-700);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.warranty-sn-chip:hover {
+  background: var(--blue-100);
+}
+.warranty-card-banner {
+  margin-top: 8px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  background: var(--emerald-50);
+  border: 1px solid var(--emerald-200);
+  color: var(--emerald-800);
+  font-size: 11.5px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.warranty-card-link {
+  border: none;
+  background: transparent;
+  color: var(--emerald-700);
+  font-size: 11.5px;
+  font-weight: 800;
+  text-decoration: underline;
+  cursor: pointer;
+  padding: 0;
 }
 
 /* Print Layout (Direct PC Printer / Save PDF) */

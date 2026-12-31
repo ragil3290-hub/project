@@ -37,7 +37,28 @@
         "amountPaid": { "type": "integer", "description": "Amount paid in IDR." },
         "paymentMethod": { "type": "string", "enum": ["TUNAI", "TRANSFER"] },
         "paymentStatus": { "type": "string", "enum": ["LUNAS", "DP", "BELUM_LUNAS"] },
-        "notes": { "type": "string", "description": "Additional receipt notes." },
+        "notes": { "type": "string", "description": "Internal additional receipt notes." },
+        "serviceStatus": {
+          "type": "string",
+          "enum": ["ANTRI", "PENGECEKAN", "MENUNGGU_PART", "PROSES_SERVIS", "SIAP_DIAMBIL", "SELESAI", "BATAL"],
+          "description": "Optional service progress status."
+        },
+        "progressPercent": { "type": "integer", "description": "Optional service progress percent (0-100)." },
+        "technicianNote": { "type": "string", "description": "Optional customer-facing progress note." },
+        "estimatedFinish": { "type": "string", "description": "Optional estimated completion date or text." },
+        "serviceTimeline": {
+          "type": "array",
+          "description": "Optional bounded history of service status updates (max 20).",
+          "items": {
+            "type": "object",
+            "properties": {
+              "status": { "type": "string" },
+              "note": { "type": "string" },
+              "at": { "type": "integer" }
+            }
+          }
+        },
+        "trackingEnabled": { "type": "boolean", "description": "Whether this unit is visible on customer tracking page." },
         "clientUpdatedAt": { "type": "integer", "description": "Client epoch ms timestamp for offline merge ordering." },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -120,6 +141,62 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "PublicTracking": {
+      "title": "PublicTracking",
+      "description": "Public-safe read-only service progress mirror keyed by hashed store scope and normalized customer WhatsApp number. Contains no raw phone numbers, emails, serial numbers, or internal financial notes.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "customerNameMasked": { "type": "string" },
+        "storeName": { "type": "string" },
+        "storeWhatsapp": { "type": "string" },
+        "storeAddress": { "type": "string" },
+        "units": {
+          "type": "array",
+          "description": "Bounded list of up to 20 tracked units for this WhatsApp number.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "receiptId": { "type": "string" },
+              "invoiceNumber": { "type": "string" },
+              "date": { "type": "string" },
+              "deviceType": { "type": "string" },
+              "complaint": { "type": "string" },
+              "accessories": { "type": "string" },
+              "serviceStatus": { "type": "string", "enum": ["ANTRI", "PENGECEKAN", "MENUNGGU_PART", "PROSES_SERVIS", "SIAP_DIAMBIL", "SELESAI", "BATAL"] },
+              "progressPercent": { "type": "integer" },
+              "technicianNote": { "type": "string" },
+              "estimatedFinish": { "type": "string" },
+              "paymentStatus": { "type": "string", "enum": ["LUNAS", "DP", "BELUM_LUNAS"] },
+              "timeline": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "status": { "type": "string" },
+                    "note": { "type": "string" },
+                    "at": { "type": "integer" }
+                  }
+                }
+              },
+              "unitUpdatedAt": { "type": "integer" }
+            }
+          }
+        },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "customerNameMasked",
+        "storeName",
+        "storeWhatsapp",
+        "storeAddress",
+        "units",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -134,6 +211,10 @@
     "/users/{userId}/settings/{settingId}": {
       "schema": { "$ref": "#/entities/StoreSetting" },
       "description": "Store profile settings document ('store') owned strictly by userId."
+    },
+    "/publicTracking/{trackingKey}": {
+      "schema": { "$ref": "#/entities/PublicTracking" },
+      "description": "Public-safe service progress mirror. Exact GET allowed by valid hashed key only; LIST strictly denied; writes strictly owned by ownerId."
     }
   }
 }

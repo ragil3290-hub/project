@@ -11,6 +11,11 @@ import java.util.Calendar
 import java.util.Locale
 import kotlin.math.abs
 
+enum class ReceiptDocumentType(val label: String, val filePrefix: String) {
+    NOTA("Nota Servis", "Nota"),
+    TANDA_TERIMA("Tanda Terima", "TandaTerima")
+}
+
 object ReceiptFormatters {
     private val idLocale = Locale.Builder().setLanguage("id").setRegion("ID").build()
 
@@ -222,5 +227,87 @@ object ReceiptFormatters {
         } else {
             "https://wa.me/?text=$encoded"
         }
+    }
+
+    fun buildIntakeWhatsAppMessage(
+        receipt: ReceiptRecord,
+        store: StoreProfile,
+        trackingUrl: String? = null
+    ): String {
+        val lines = mutableListOf<String>()
+        val storeName = store.name.trim().ifEmpty { StoreProfile.DEFAULT_NAME }
+
+        lines.add("*${storeName.uppercase()}*")
+        if (store.tagline.trim().isNotEmpty()) {
+            lines.add(store.tagline.trim())
+        }
+        if (store.address.trim().isNotEmpty()) {
+            lines.add(store.address.trim())
+        }
+        if (store.whatsapp.trim().isNotEmpty()) {
+            lines.add("WA Toko: ${store.whatsapp.trim()}")
+        }
+        lines.add("--------------------------------")
+        lines.add("*TANDA TERIMA LAYANAN SERVIS*")
+        lines.add("No. Nota  : *${receipt.invoiceNumber.ifBlank { "INV-DRAFT" }}*")
+        lines.add("Tgl Masuk : ${formatDateIndo(receipt.date)}")
+        lines.add("Pelanggan : ${receipt.customerName.trim().ifEmpty { "Pelanggan Umum" }}")
+        if (receipt.customerPhone.trim().isNotEmpty()) {
+            lines.add("No. HP    : ${receipt.customerPhone.trim()}")
+        }
+        lines.add("Status    : *${receipt.serviceStatus.label}*")
+
+        lines.add("")
+        lines.add("*Detail Unit Diterima:*")
+        val hasAny = hasDeviceDetails(receipt.device)
+        if (!hasAny) {
+            lines.add("- (Detail perangkat belum diisi)")
+        } else {
+            if (receipt.device.deviceType.trim().isNotEmpty()) {
+                lines.add("- Unit        : ${receipt.device.deviceType.trim()}")
+            }
+            if (receipt.device.serialNumber.trim().isNotEmpty()) {
+                lines.add("- No. Seri/SN : ${receipt.device.serialNumber.trim()}")
+            }
+            if (receipt.device.complaint.trim().isNotEmpty()) {
+                lines.add("- Keluhan     : ${receipt.device.complaint.trim()}")
+            }
+            if (receipt.device.accessories.trim().isNotEmpty()) {
+                lines.add("- Kelengkapan : ${receipt.device.accessories.trim()}")
+            }
+        }
+
+        if (receipt.estimatedFinish.trim().isNotEmpty()) {
+            lines.add("")
+            lines.add("Estimasi Selesai: *${receipt.estimatedFinish.trim()}*")
+        }
+        if (receipt.amountPaid > 0L) {
+            lines.add("Uang Muka / DP  : *${formatRupiah(receipt.amountPaid)}* (${receipt.paymentMethod.label})")
+        } else {
+            lines.add("")
+            lines.add("_Biaya servis akan diinformasikan setelah pengecekan teknisi._")
+        }
+
+        val publicNote = receipt.technicianNote.trim().ifEmpty { receipt.notes.trim() }
+        if (publicNote.isNotEmpty()) {
+            lines.add("")
+            lines.add("Catatan: $publicNote")
+        }
+
+        if (!trackingUrl.isNullOrBlank()) {
+            lines.add("")
+            lines.add("Pantau progres servis secara realtime:")
+            lines.add(trackingUrl)
+        }
+
+        if (store.warrantyNote.trim().isNotEmpty()) {
+            lines.add("")
+            lines.add("_${store.warrantyNote.trim()}_")
+        }
+
+        lines.add("")
+        lines.add("Harap simpan tanda terima ini sebagai bukti pengambilan unit di *$storeName*.")
+
+        return lines.joinToString("\n")
     }
 }

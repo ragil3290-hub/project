@@ -199,4 +199,117 @@ class CloudSyncRepository(appContext: Context) {
             Result.failure(e)
         }
     }
+
+    private fun publicTrackingDoc(trackingKey: String) =
+        firestore.collection("publicTracking").document(trackingKey)
+
+    suspend fun upsertPublicTrackingUnit(
+        uid: String,
+        record: ReceiptRecord,
+        store: StoreProfile
+    ): Result<Unit> {
+        val trackingKey = com.example.notaservis.domain.ServiceTrackingUtils.computeTrackingKey(
+            uid,
+            record.customerPhone
+        ) ?: return Result.success(Unit)
+        val path = "publicTracking/$trackingKey"
+        val docRef = publicTrackingDoc(trackingKey)
+        val unitId = CloudSyncMapper.sanitizeDocId(record.id)
+        val unitMap = CloudSyncMapper.receiptToTrackingUnitMap(record)
+        val maskedName = com.example.notaservis.domain.ServiceTrackingUtils.maskCustomerName(record.customerName)
+        return try {
+            firestore.runTransaction { tx ->
+                val snap = tx.get(docRef)
+                val existingUnits = if (snap.exists()) {
+                    (snap.get("units") as? List<*>)
+                        .orEmpty()
+                        .mapNotNull { it as? Map<*, *> }
+                        .filter { (it["receiptId"] as? String) != unitId }
+                } else {
+                    emptyList()
+                }
+                val mergedUnits = (listOf(unitMap) + existingUnits)
+                    .sortedByDescending { (it["unitUpdatedAt"] as? Number)?.toLong() ?: 0L }
+                    .take(20)
+                val storeName = store.name.trim().ifEmpty { StoreProfile.DEFAULT_NAME }.take(120)
+                val storeWa = store.whatsapp.trim().take(50)
+                val storeAddr = store.address.trim().take(300)
+                if (snap.exists()) {
+                    tx.update(
+                        docRef,
+                        mapOf(
+                            "customerNameMasked" to maskedName,
+                            "storeName" to storeName,
+                            "storeWhatsapp" to storeWa,
+                            "storeAddress" to storeAddr,
+                            "units" to mergedUnits,
+                            "updatedAt" to com.google.firebase.firestore.FieldValue.serverTimestamp()
+                        )
+                    )
+                } else {
+                    tx.set(
+                        docRef,
+                        mapOf(
+                            "ownerId" to uid,
+                            "customerNameMasked" to maskedName,
+                            "storeName" to storeName,
+                            "storeWhatsapp" to storeWa,
+                            "storeAddress" to storeAddr,
+                            "units" to mergedUnits,
+                            "createdAt" to com.google.firebase.firestore.FieldValue.serverTimestamp(),
+                            "updatedAt" to com.google.firebase.firestore.FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+            }.await()
+            Result.success(Unit)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            FirestoreErrorHandler.handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun removePublicTrackingUnit(
+        uid: String,
+        receiptId: String,
+        customerPhone: String
+    ): Result<Unit> {
+        val trackingKey = com.example.notaservis.domain.ServiceTrackingUtils.computeTrackingKey(
+            uid,
+            customerPhone
+        ) ?: return Result.success(Unit)
+        val path = "publicTracking/$trackingKey"
+        val docRef = publicTrackingDoc(trackingKey)
+        val unitId = CloudSyncMapper.sanitizeDocId(receiptId)
+        return try {
+            firestore.runTransaction { tx ->
+                val snap = tx.get(docRef)
+                if (!snap.exists()) return@runTransaction
+                if (snap.getString("ownerId") != uid) return@runTransaction
+                val remaining = (snap.get("units") as? List<*>)
+                    .orEmpty()
+                    .mapNotNull { it as? Map<*, *> }
+                    .filter { (it["receiptId"] as? String) != unitId }
+                if (remaining.isEmpty()) {
+                    tx.delete(docRef)
+                } else {
+                    tx.update(
+                        docRef,
+                        mapOf(
+                            "units" to remaining,
+                            "updatedAt" to com.google.firebase.firestore.FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+            }.await()
+            Result.success(Unit)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            FirestoreErrorHandler.handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
 }

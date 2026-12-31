@@ -219,4 +219,108 @@ describe('Nota Servis Firestore Security Rules', () => {
     await assertFails(getDoc(doc(aliceDb, 'public/anything')));
     await assertFails(setDoc(doc(aliceDb, 'admin/config'), { flag: true }));
   });
+
+  it('validates optional service progress fields on receipts', async () => {
+    const aliceDb = testEnv.authenticatedContext('alice').firestore();
+    const ref = doc(aliceDb, 'users/alice/receipts/rcp_prog_1');
+    await assertSucceeds(setDoc(ref, validReceipt('alice', {
+      serviceStatus: 'PROSES_SERVIS',
+      progressPercent: 70,
+      technicianNote: 'Sedang ganti IC charging',
+      estimatedFinish: '2026-12-31',
+      serviceTimeline: [{ status: 'ANTRI', note: 'Diterima', at: Date.now() }],
+      trackingEnabled: true
+    })));
+    await assertSucceeds(updateDoc(ref, {
+      serviceStatus: 'SIAP_DIAMBIL',
+      progressPercent: 90,
+      technicianNote: 'Siap diambil di toko',
+      updatedAt: serverTimestamp()
+    }));
+    await assertFails(setDoc(
+      doc(aliceDb, 'users/alice/receipts/rcp_prog_bad'),
+      validReceipt('alice', { serviceStatus: 'INVALID_STATUS' })
+    ));
+    await assertFails(setDoc(
+      doc(aliceDb, 'users/alice/receipts/rcp_prog_pct'),
+      validReceipt('alice', { progressPercent: 150 })
+    ));
+  });
+
+  it('secures publicTracking: exact GET allowed, LIST denied, owner-only writes', async () => {
+    const validKey = 'trk_0123456789ab_0123456789abcdef0123456789abcdef';
+    const badKey = 'not_a_valid_key';
+    const trackingPayload = (ownerId, overrides = {}) => ({
+      ownerId,
+      customerNameMasked: 'B*** S***',
+      storeName: 'Huda Instink Comp',
+      storeWhatsapp: '081359296780',
+      storeAddress: 'Dsn. Jati RT.001 RW.002 Ngampel Ngusikan Jombang',
+      units: [{
+        receiptId: 'rcp_001',
+        invoiceNumber: 'INV-20261231-001',
+        date: '2026-12-31',
+        deviceType: 'Laptop Asus',
+        complaint: 'Tidak mau menyala',
+        accessories: 'Charger',
+        serviceStatus: 'PENGECEKAN',
+        progressPercent: 35,
+        technicianNote: 'Dicek adaptor & mainboard',
+        estimatedFinish: '2027-01-02',
+        paymentStatus: 'DP',
+        timeline: [{ status: 'PENGECEKAN', note: 'Dicek adaptor', at: Date.now() }],
+        unitUpdatedAt: Date.now()
+      }],
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+      ...overrides
+    });
+
+    const aliceDb = testEnv.authenticatedContext('alice').firestore();
+    const bobDb = testEnv.authenticatedContext('bob').firestore();
+    const anonDb = testEnv.unauthenticatedContext().firestore();
+    const ref = doc(aliceDb, `publicTracking/${validKey}`);
+
+    // Unauthenticated & non-owner cannot create
+    await assertFails(setDoc(doc(anonDb, `publicTracking/${validKey}`), trackingPayload('alice')));
+    await assertFails(setDoc(doc(bobDb, `publicTracking/${validKey}`), trackingPayload('alice')));
+
+    // Invalid key or extra field rejected
+    await assertFails(setDoc(doc(aliceDb, `publicTracking/${badKey}`), trackingPayload('alice')));
+    await assertFails(setDoc(ref, trackingPayload('alice', { rawPhone: '081234567890' })));
+
+    // Owner creates valid publicTracking doc
+    await assertSucceeds(setDoc(ref, trackingPayload('alice')));
+
+    // Unauthenticated customer CAN get exact key
+    await assertSucceeds(getDoc(doc(anonDb, `publicTracking/${validKey}`)));
+
+    // Unauthenticated customer & other users CANNOT list/scrape
+    await assertFails(getDocs(collection(anonDb, 'publicTracking')));
+    await assertFails(getDocs(collection(bobDb, 'publicTracking')));
+
+    // Non-owner cannot update or delete
+    await assertFails(updateDoc(doc(bobDb, `publicTracking/${validKey}`), {
+      storeName: 'Hacked',
+      updatedAt: serverTimestamp()
+    }));
+    await assertFails(deleteDoc(doc(bobDb, `publicTracking/${validKey}`)));
+
+    // Owner can update allowed fields and cannot tamper ownerId/createdAt
+    await assertSucceeds(updateDoc(ref, {
+      units: [],
+      updatedAt: serverTimestamp()
+    }));
+    await assertFails(updateDoc(ref, {
+      ownerId: 'bob',
+      updatedAt: serverTimestamp()
+    }));
+    await assertFails(updateDoc(ref, {
+      createdAt: new Date(0),
+      updatedAt: serverTimestamp()
+    }));
+
+    // Owner can delete
+    await assertSucceeds(deleteDoc(ref));
+  });
 });

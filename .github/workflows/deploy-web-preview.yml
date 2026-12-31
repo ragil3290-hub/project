@@ -34,7 +34,7 @@ jobs:
 
           rm -rf _site
           mkdir -p _site
-          for file in index.html styles.css app.js sync.js qr.js manifest.webmanifest sw.js icon.svg icon.png icon-192.png; do
+          for file in index.html styles.css app.js sync.js qr.js track.html track.js track.css manifest.webmanifest sw.js icon.svg icon.png icon-192.png; do
             cp "pc/${file}" "_site/${file}"
           done
           printf '{"version":"%s"}\n' "$VERSION" > _site/web-version.json

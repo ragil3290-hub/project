@@ -199,10 +199,67 @@
                   <button type="button" class="btn btn-outline" id="btnResetDraft">Kosongkan Form</button>
                 </div>
               </div>
+
+              <!-- Progres Servis (Realtime Customer Tracking) -->
+              <div class="card" id="serviceProgressCard">
+                <div class="card-title">
+                  <div>
+                    <h2>Progres Servis (Realtime Customer)</h2>
+                    <p>Pelanggan hanya melihat status, unit, keluhan &amp; catatan teknisi publik lewat filter nomor WA.</p>
+                  </div>
+                  <span class="nav-badge" id="draftTrackingBadge" style="padding:4px 10px; font-size:11px;">LIVE</span>
+                </div>
+
+                <label class="svc-toggle-row" for="inputTrackingEnabled">
+                  <span>
+                    <strong>Tampilkan di Link Pantau Customer</strong><br/>
+                    <span style="font-size:11.5px; color:var(--slate-600);">Harga, item, nomor seri &amp; nomor WA pelanggan selalu disembunyikan.</span>
+                  </span>
+                  <input type="checkbox" id="inputTrackingEnabled" checked />
+                </label>
+
+                <div class="svc-progress-head">
+                  <span id="draftSvcStatusLabel" style="font-weight:700; font-size:13px;">Unit Diterima / Antri</span>
+                  <span class="mono" id="draftSvcProgressPct" style="font-weight:800; font-size:13px;">15%</span>
+                </div>
+                <div class="svc-progress-track">
+                  <div class="svc-progress-fill" id="draftSvcProgressFill" style="width:15%;"></div>
+                </div>
+
+                <div class="svc-chip-group" id="draftSvcStatusGroup">
+                  <button type="button" class="svc-chip active" data-svc="ANTRI">Antri</button>
+                  <button type="button" class="svc-chip" data-svc="PENGECEKAN">Dicek</button>
+                  <button type="button" class="svc-chip" data-svc="MENUNGGU_PART">Tunggu Part</button>
+                  <button type="button" class="svc-chip" data-svc="PROSES_SERVIS">Dikerjakan</button>
+                  <button type="button" class="svc-chip" data-svc="SIAP_DIAMBIL">Siap Diambil</button>
+                  <button type="button" class="svc-chip" data-svc="SELESAI">Selesai</button>
+                  <button type="button" class="svc-chip" data-svc="BATAL">Dibatalkan</button>
+                </div>
+
+                <div class="form-grid" style="margin-top:12px;">
+                  <div class="field col-span-2">
+                    <label for="inputEstimatedFinish">Estimasi Selesai (Opsional)</label>
+                    <input type="text" id="inputEstimatedFinish" maxlength="40" placeholder="Contoh: Besok sore / 2–3 hari kerja" />
+                  </div>
+                  <div class="field col-span-2">
+                    <label for="inputTechnicianNote">Catatan Teknisi untuk Pelanggan (Publik)</label>
+                    <textarea id="inputTechnicianNote" maxlength="1000" placeholder="Contoh: SSD sudah terpasang, sedang tahap instalasi &amp; uji nyala"></textarea>
+                  </div>
+                </div>
+
+                <div style="display:flex; gap:8px; margin-top:12px; flex-wrap:wrap;">
+                  <button type="button" class="btn btn-outline btn-sm" id="btnCopyTrackingLink">Salin Link Pantau</button>
+                  <button type="button" class="btn btn-soft-green btn-sm" id="btnShareTrackingWa">Kirim Link ke WA</button>
+                </div>
+              </div>
             </div>
 
             <!-- Live Receipt Preview Column -->
             <div class="preview-column">
+              <div class="segmented doc-mode-switcher no-print" id="previewDocModeGroup">
+                <button type="button" class="seg-btn active" data-doc-mode="NOTA">Nota Servis</button>
+                <button type="button" class="seg-btn" data-doc-mode="TANDA_TERIMA">Tanda Terima</button>
+              </div>
               <div class="preview-actions no-print">
                 <button type="button" class="btn btn-primary" id="btnPrintReceipt">Cetak / PDF</button>
                 <button type="button" class="btn btn-success" id="btnShareWhatsApp">Kirim WhatsApp</button>
@@ -248,7 +305,7 @@
             <div class="form-grid" style="align-items:center;">
               <div class="field">
                 <label for="historySearch">Cari Riwayat</label>
-                <input type="text" id="historySearch" placeholder="Cari nama, no. nota, HP, atau tipe unit..." />
+                <input type="text" id="historySearch" placeholder="Cari nama, no. nota, HP, unit, atau SN..." />
               </div>
               <div class="field">
                 <label>Filter Status</label>
@@ -260,6 +317,21 @@
                 </div>
               </div>
             </div>
+          </div>
+
+          <div class="card warranty-card">
+            <div class="warranty-header">
+              <div>
+                <div class="warranty-title">Cek Garansi Servis (90 Hari)</div>
+                <div class="warranty-sub">Masukkan nomor seri (SN) untuk mengecek apakah laptop masih dalam masa garansi servis.</div>
+              </div>
+            </div>
+            <div class="warranty-input-row">
+              <input type="text" id="warrantySnInput" class="mono" placeholder="Contoh: SN-LNV-82H7..." autocomplete="off" />
+              <button type="button" class="btn btn-primary" id="btnCheckWarranty">Cek Garansi</button>
+              <button type="button" class="btn btn-outline" id="btnClearWarranty" style="display:none;">Bersihkan</button>
+            </div>
+            <div id="warrantyResultBox"></div>
           </div>
 
           <div id="historyList" class="history-list"></div>
@@ -585,6 +657,46 @@
       </div>
       <div class="modal-actions">
         <button type="button" class="btn btn-outline" id="btnClosePcUpdateModal">Nanti Saja</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: UPDATE PROGRES SERVIS (RIWAYAT) -->
+  <div class="modal-backdrop" id="serviceProgressModal">
+    <div class="modal">
+      <h3>Update Progres Servis</h3>
+      <p id="svcModalMeta" class="mono" style="margin:0 0 12px; font-size:12px; color:var(--blue-700); font-weight:700;"></p>
+      <div class="svc-progress-track" style="margin-bottom:12px;">
+        <div class="svc-progress-fill" id="svcModalFill" style="width:15%;"></div>
+      </div>
+      <div class="svc-chip-group" id="svcModalStatusGroup" style="margin-bottom:12px;">
+        <button type="button" class="svc-chip" data-svc="ANTRI">Antri</button>
+        <button type="button" class="svc-chip" data-svc="PENGECEKAN">Dicek</button>
+        <button type="button" class="svc-chip" data-svc="MENUNGGU_PART">Tunggu Part</button>
+        <button type="button" class="svc-chip" data-svc="PROSES_SERVIS">Dikerjakan</button>
+        <button type="button" class="svc-chip" data-svc="SIAP_DIAMBIL">Siap Diambil</button>
+        <button type="button" class="svc-chip" data-svc="SELESAI">Selesai</button>
+        <button type="button" class="svc-chip" data-svc="BATAL">Dibatalkan</button>
+      </div>
+      <div class="field" style="margin-bottom:10px;">
+        <label for="svcModalEta">Estimasi Selesai (Opsional)</label>
+        <input type="text" id="svcModalEta" maxlength="40" placeholder="Contoh: Besok jam 15.00" />
+      </div>
+      <div class="field" style="margin-bottom:10px;">
+        <label for="svcModalNote">Catatan Teknisi (Publik)</label>
+        <textarea id="svcModalNote" maxlength="1000" placeholder="Update terbaru pengerjaan untuk pelanggan..."></textarea>
+      </div>
+      <label class="svc-toggle-row" for="svcModalEnabled" style="margin-bottom:12px;">
+        <span><strong>Aktifkan Link Pantau Realtime</strong></span>
+        <input type="checkbox" id="svcModalEnabled" checked />
+      </label>
+      <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:6px;">
+        <button type="button" class="btn btn-outline btn-sm" id="btnSvcModalCopy">Salin Link</button>
+        <button type="button" class="btn btn-soft-green btn-sm" id="btnSvcModalWa">Kirim Link WA</button>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-outline" id="btnCloseSvcModal">Batal</button>
+        <button type="button" class="btn btn-primary" id="btnSaveSvcModal">Simpan &amp; Sinkronkan</button>
       </div>
     </div>
   </div>

@@ -15,6 +15,10 @@ service cloud.firestore {
       return id is string && id.matches('^[a-zA-Z0-9_-]{1,128}$');
     }
 
+    function isValidTrackingKey(key) {
+      return key is string && key.matches('^trk_[a-f0-9]{12}_[a-f0-9]{32}$');
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -39,6 +43,18 @@ service cloud.firestore {
       return val is timestamp && val <= request.time;
     }
 
+    function isValidServiceStatus(val) {
+      return val in [
+        'ANTRI',
+        'PENGECEKAN',
+        'MENUNGGU_PART',
+        'PROSES_SERVIS',
+        'SIAP_DIAMBIL',
+        'SELESAI',
+        'BATAL'
+      ];
+    }
+
     function isValidDeviceMap(device) {
       return device is map
         && device.keys().hasAll(['deviceType', 'serialNumber', 'complaint', 'accessories'])
@@ -47,6 +63,11 @@ service cloud.firestore {
         && isBoundedString(device.serialNumber, 0, 120)
         && isBoundedString(device.complaint, 0, 1000)
         && isBoundedString(device.accessories, 0, 500);
+    }
+
+    function isValidOptionalTimeline(data) {
+      return !('serviceTimeline' in data)
+        || (data.serviceTimeline is list && data.serviceTimeline.size() <= 20);
     }
 
     function isValidReceipt(data, userId) {
@@ -62,6 +83,12 @@ service cloud.firestore {
         && data.paymentMethod in ['TUNAI', 'TRANSFER']
         && data.paymentStatus in ['LUNAS', 'DP', 'BELUM_LUNAS']
         && isBoundedString(data.notes, 0, 2000)
+        && (!('serviceStatus' in data) || isValidServiceStatus(data.serviceStatus))
+        && (!('progressPercent' in data) || (isNonNegNumber(data.progressPercent) && data.progressPercent <= 100))
+        && (!('technicianNote' in data) || isBoundedString(data.technicianNote, 0, 1000))
+        && (!('estimatedFinish' in data) || isBoundedString(data.estimatedFinish, 0, 40))
+        && isValidOptionalTimeline(data)
+        && (!('trackingEnabled' in data) || data.trackingEnabled is bool)
         && isNonNegNumber(data.clientUpdatedAt)
         && isValidTimestamp(data.createdAt)
         && isValidTimestamp(data.updatedAt);
@@ -95,6 +122,18 @@ service cloud.firestore {
         && isValidTimestamp(data.updatedAt);
     }
 
+    function isValidPublicTracking(data, ownerUid) {
+      return data.ownerId == ownerUid
+        && isBoundedString(data.customerNameMasked, 0, 80)
+        && isBoundedString(data.storeName, 0, 120)
+        && isBoundedString(data.storeWhatsapp, 0, 50)
+        && isBoundedString(data.storeAddress, 0, 300)
+        && data.units is list
+        && data.units.size() <= 20
+        && isValidTimestamp(data.createdAt)
+        && isValidTimestamp(data.updatedAt);
+    }
+
     match /users/{userId}/receipts/{receiptId} {
       allow get, list: if isOwner(userId);
       allow create: if isOwner(userId)
@@ -107,7 +146,9 @@ service cloud.firestore {
         && incoming().keys().hasOnly([
           'ownerId', 'invoiceNumber', 'date', 'customerName', 'customerPhone',
           'device', 'items', 'amountPaid', 'paymentMethod', 'paymentStatus',
-          'notes', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+          'notes', 'serviceStatus', 'progressPercent', 'technicianNote',
+          'estimatedFinish', 'serviceTimeline', 'trackingEnabled',
+          'clientUpdatedAt', 'createdAt', 'updatedAt'
         ])
         && isValidReceipt(incoming(), userId);
       allow update: if isOwner(userId)
@@ -118,7 +159,9 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'invoiceNumber', 'date', 'customerName', 'customerPhone',
           'device', 'items', 'amountPaid', 'paymentMethod', 'paymentStatus',
-          'notes', 'clientUpdatedAt', 'updatedAt'
+          'notes', 'serviceStatus', 'progressPercent', 'technicianNote',
+          'estimatedFinish', 'serviceTimeline', 'trackingEnabled',
+          'clientUpdatedAt', 'updatedAt'
         ])
         && isValidReceipt(incoming(), userId);
       allow delete: if isOwner(userId) && existing().ownerId == userId;
@@ -177,6 +220,36 @@ service cloud.firestore {
         ])
         && isValidStoreSetting(incoming(), userId);
       allow delete: if isOwner(userId) && settingId == 'store' && existing().ownerId == userId;
+    }
+
+    // Public-safe customer service progress mirror (exact GET only, zero LIST/scraping)
+    match /publicTracking/{trackingKey} {
+      allow get: if isValidTrackingKey(trackingKey);
+      allow list: if false;
+      allow create: if isSignedIn()
+        && isValidTrackingKey(trackingKey)
+        && incoming().keys().hasAll([
+          'ownerId', 'customerNameMasked', 'storeName', 'storeWhatsapp',
+          'storeAddress', 'units', 'createdAt', 'updatedAt'
+        ])
+        && incoming().keys().hasOnly([
+          'ownerId', 'customerNameMasked', 'storeName', 'storeWhatsapp',
+          'storeAddress', 'units', 'createdAt', 'updatedAt'
+        ])
+        && isValidPublicTracking(incoming(), request.auth.uid);
+      allow update: if isSignedIn()
+        && isValidTrackingKey(trackingKey)
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'customerNameMasked', 'storeName', 'storeWhatsapp',
+          'storeAddress', 'units', 'updatedAt'
+        ])
+        && isValidPublicTracking(incoming(), existing().ownerId);
+      allow delete: if isSignedIn()
+        && isValidTrackingKey(trackingKey)
+        && existing().ownerId == request.auth.uid;
     }
 
     match /{document=**} {

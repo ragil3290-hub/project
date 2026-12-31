@@ -3,6 +3,7 @@ package com.example.notaservis.ui.components
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,10 +24,12 @@ import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.outlined.AssignmentTurnedIn
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Print
+import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -56,6 +59,7 @@ import androidx.compose.ui.unit.sp
 import com.example.notaservis.data.model.PaymentMethod
 import com.example.notaservis.data.model.ReceiptRecord
 import com.example.notaservis.data.model.StoreProfile
+import com.example.notaservis.domain.ReceiptDocumentType
 import com.example.notaservis.domain.ReceiptFormatters
 import com.example.notaservis.ui.theme.AppColors
 import com.example.notaservis.ui.theme.JetBrainsMonoFamily
@@ -71,11 +75,13 @@ fun ReceiptPreviewPane(
     onSaveToHistory: () -> Unit,
     onNotify: (String) -> Unit,
     modifier: Modifier = Modifier,
-    scrollable: Boolean = true
+    scrollable: Boolean = true,
+    ownerUid: String? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
+    var docType by remember { mutableStateOf(ReceiptDocumentType.NOTA) }
     var exportingFormat by remember { mutableStateOf<String?>(null) }
     var sendingWa by remember { mutableStateOf(false) }
     var showWaFormatDialog by remember { mutableStateOf(false) }
@@ -90,14 +96,16 @@ fun ReceiptPreviewPane(
 
     if (showWaFormatDialog) {
         WhatsAppShareFormatDialog(
-            invoiceNumber = receipt.invoiceNumber,
+            invoiceNumber = "${docType.label} ${receipt.invoiceNumber}",
             onDismiss = { showWaFormatDialog = false },
             onSelectJpeg = {
                 if (!sendingWa) {
                     scope.launch {
                         sendingWa = true
                         runCatching {
-                            ReceiptExporter.shareReceiptJpegViaWhatsApp(context, receipt, store)
+                            ReceiptExporter.shareReceiptJpegViaWhatsApp(
+                                context, receipt, store, docType, ownerUid
+                            )
                         }.onSuccess { msg ->
                             onNotify(msg)
                         }.onFailure {
@@ -112,7 +120,9 @@ fun ReceiptPreviewPane(
                     scope.launch {
                         sendingWa = true
                         runCatching {
-                            ReceiptExporter.shareReceiptPdfViaWhatsApp(context, receipt, store)
+                            ReceiptExporter.shareReceiptPdfViaWhatsApp(
+                                context, receipt, store, docType, ownerUid
+                            )
                         }.onSuccess { msg ->
                             onNotify(msg)
                         }.onFailure {
@@ -145,6 +155,40 @@ fun ReceiptPreviewPane(
         modifier = containerModifier,
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        // Document Mode Switcher (Nota Servis vs Tanda Terima Layanan)
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = Color.White,
+            border = BorderStroke(1.dp, AppColors.Slate200),
+            shadowElevation = 1.dp
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(5.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                DocumentModeTab(
+                    label = "Nota Servis",
+                    icon = Icons.Outlined.ReceiptLong,
+                    selected = docType == ReceiptDocumentType.NOTA,
+                    onClick = { docType = ReceiptDocumentType.NOTA },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("preview_mode_nota_tab")
+                )
+                DocumentModeTab(
+                    label = "Tanda Terima",
+                    icon = Icons.Outlined.AssignmentTurnedIn,
+                    selected = docType == ReceiptDocumentType.TANDA_TERIMA,
+                    onClick = { docType = ReceiptDocumentType.TANDA_TERIMA },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("preview_mode_intake_tab")
+                )
+            }
+        }
+
         // Action Toolbar Dock
         Surface(
             shape = RoundedCornerShape(16.dp),
@@ -228,7 +272,9 @@ fun ReceiptPreviewPane(
                             scope.launch {
                                 exportingFormat = "png"
                                 runCatching {
-                                    ReceiptExporter.exportReceiptImage(context, receipt, store, isJpeg = false)
+                                    ReceiptExporter.exportReceiptImage(
+                                        context, receipt, store, isJpeg = false, docType = docType, ownerUid = ownerUid
+                                    )
                                 }.onSuccess { msg ->
                                     onNotify(msg)
                                 }.onFailure {
@@ -250,7 +296,9 @@ fun ReceiptPreviewPane(
                             scope.launch {
                                 exportingFormat = "jpg"
                                 runCatching {
-                                    ReceiptExporter.exportReceiptImage(context, receipt, store, isJpeg = true)
+                                    ReceiptExporter.exportReceiptImage(
+                                        context, receipt, store, isJpeg = true, docType = docType, ownerUid = ownerUid
+                                    )
                                 }.onSuccess { msg ->
                                     onNotify(msg)
                                 }.onFailure {
@@ -265,11 +313,11 @@ fun ReceiptPreviewPane(
                     )
 
                     SecondaryExportButton(
-                        label = "Cetak / PDF",
+                        label = if (docType == ReceiptDocumentType.TANDA_TERIMA) "Cetak TT" else "Cetak / PDF",
                         icon = Icons.Outlined.Print,
                         enabled = true,
                         onClick = {
-                            ReceiptExporter.printReceiptPdf(context, receipt, store)
+                            ReceiptExporter.printReceiptPdf(context, receipt, store, docType, ownerUid)
                         },
                         modifier = Modifier
                             .weight(1f)
@@ -282,9 +330,15 @@ fun ReceiptPreviewPane(
                         iconTint = if (copiedWa) AppColors.Emerald700 else AppColors.Slate600,
                         enabled = true,
                         onClick = {
-                            ReceiptExporter.copyWhatsAppText(context, receipt, store)
+                            ReceiptExporter.copyWhatsAppText(context, receipt, store, docType, ownerUid)
                             copiedWa = true
-                            onNotify("Teks rincian tagihan disalin ke clipboard.")
+                            onNotify(
+                                if (docType == ReceiptDocumentType.TANDA_TERIMA) {
+                                    "Teks tanda terima layanan disalin ke clipboard."
+                                } else {
+                                    "Teks rincian tagihan disalin ke clipboard."
+                                }
+                            )
                         },
                         modifier = Modifier
                             .weight(1f)
@@ -294,6 +348,13 @@ fun ReceiptPreviewPane(
             }
         }
 
+        if (docType == ReceiptDocumentType.TANDA_TERIMA) {
+            ServiceIntakeReceiptPaper(
+                receipt = receipt,
+                store = store,
+                ownerUid = ownerUid
+            )
+        } else {
         // Authentic Official Invoice Paper
         Surface(
             shape = RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp),
@@ -782,6 +843,46 @@ fun ReceiptPreviewPane(
                     backdropColor = AppColors.DeskBackdrop
                 )
             }
+        }
+        }
+    }
+}
+
+@Composable
+private fun DocumentModeTab(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(10.dp),
+        color = if (selected) AppColors.Blue700 else Color.Transparent
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (selected) Color.White else AppColors.Slate600,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                color = if (selected) Color.White else AppColors.Slate700,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

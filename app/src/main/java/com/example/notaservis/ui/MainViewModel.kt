@@ -13,12 +13,14 @@ import com.example.notaservis.data.model.PaymentMethod
 import com.example.notaservis.data.model.PaymentStatus
 import com.example.notaservis.data.model.ReceiptRecord
 import com.example.notaservis.data.model.ReceiptTotals
+import com.example.notaservis.data.model.ServiceStatus
 import com.example.notaservis.data.model.StoreProfile
 import com.example.notaservis.data.remote.CloudAuthManager
 import com.example.notaservis.data.remote.CloudSyncCoordinator
 import com.example.notaservis.data.remote.CloudSyncRepository
 import com.example.notaservis.data.repository.ReceiptRepository
 import com.example.notaservis.domain.ReceiptFormatters
+import com.example.notaservis.domain.ServiceTrackingUtils
 import com.example.notaservis.ui.components.CloudSyncUiState
 import com.example.notaservis.util.AppUpdateChecker
 import com.example.notaservis.util.AppUpdateInfo
@@ -382,11 +384,42 @@ class MainViewModel(
         updateDraft { it.copy(notes = notes) }
     }
 
+    fun updateServiceStatus(status: ServiceStatus) {
+        updateDraft { prev ->
+            prev.copy(
+                serviceStatus = status,
+                progressPercent = status.defaultProgress
+            )
+        }
+    }
+
+    fun updateTechnicianNote(note: String) {
+        updateDraft { it.copy(technicianNote = note) }
+    }
+
+    fun updateEstimatedFinish(eta: String) {
+        updateDraft { it.copy(estimatedFinish = eta) }
+    }
+
+    fun updateTrackingEnabled(enabled: Boolean) {
+        updateDraft { it.copy(trackingEnabled = enabled) }
+    }
+
     fun saveCurrentDraftToHistory() {
         val state = _uiState.value
         val wasSaved = state.isSavedInHistory
+        val existing = state.history.firstOrNull { it.id == state.draft.id }
+        val now = System.currentTimeMillis()
+        val nextTimeline = ServiceTrackingUtils.appendTimelineIfChanged(
+            current = state.draft.serviceTimeline.ifEmpty { existing?.serviceTimeline.orEmpty() },
+            newStatus = state.draft.serviceStatus,
+            note = state.draft.technicianNote,
+            timestamp = now
+        )
         val recordToSave = state.draft.copy(
-            updatedAt = System.currentTimeMillis(),
+            progressPercent = state.draft.serviceStatus.defaultProgress,
+            serviceTimeline = nextTimeline,
+            updatedAt = now,
             storeSnapshot = state.store
         )
         viewModelScope.launch {
@@ -395,11 +428,46 @@ class MainViewModel(
             _uiState.update {
                 it.copy(draft = recordToSave, isSavedInHistory = true)
             }
-            syncCoordinator.pushReceipt(recordToSave)
+            syncCoordinator.pushReceipt(recordToSave, previousPhone = existing?.customerPhone)
             showToast(
                 if (wasSaved) "Nota ${recordToSave.invoiceNumber} diperbarui di riwayat."
                 else "Nota ${recordToSave.invoiceNumber} disimpan ke riwayat."
             )
+        }
+    }
+
+    fun updateReceiptServiceProgress(
+        recordId: String,
+        newStatus: ServiceStatus,
+        technicianNote: String,
+        estimatedFinish: String,
+        trackingEnabled: Boolean
+    ) {
+        val existing = _uiState.value.history.firstOrNull { it.id == recordId } ?: return
+        val now = System.currentTimeMillis()
+        val nextTimeline = ServiceTrackingUtils.appendTimelineIfChanged(
+            current = existing.serviceTimeline,
+            newStatus = newStatus,
+            note = technicianNote,
+            timestamp = now
+        )
+        val updated = existing.copy(
+            serviceStatus = newStatus,
+            progressPercent = newStatus.defaultProgress,
+            technicianNote = technicianNote,
+            estimatedFinish = estimatedFinish,
+            trackingEnabled = trackingEnabled,
+            serviceTimeline = nextTimeline,
+            updatedAt = now
+        )
+        viewModelScope.launch {
+            repository.saveReceiptToHistory(updated)
+            if (_uiState.value.draft.id == updated.id) {
+                repository.saveDraftReceipt(updated)
+                _uiState.update { it.copy(draft = updated) }
+            }
+            syncCoordinator.pushReceipt(updated, previousPhone = existing.customerPhone)
+            showToast("Progres ${updated.invoiceNumber}: ${newStatus.label} (${newStatus.defaultProgress}%).")
         }
     }
 
@@ -440,9 +508,10 @@ class MainViewModel(
     }
 
     fun deleteFromHistory(id: String) {
+        val customerPhone = _uiState.value.history.firstOrNull { it.id == id }?.customerPhone.orEmpty()
         viewModelScope.launch {
             repository.deleteReceiptFromHistory(id)
-            syncCoordinator.deleteReceipt(id)
+            syncCoordinator.deleteReceipt(id, customerPhone)
             showToast("Nota dihapus dari riwayat.")
         }
     }

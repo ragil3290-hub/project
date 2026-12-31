@@ -8,7 +8,10 @@ import com.example.notaservis.data.model.LineItem
 import com.example.notaservis.data.model.PaymentMethod
 import com.example.notaservis.data.model.PaymentStatus
 import com.example.notaservis.data.model.ReceiptRecord
+import com.example.notaservis.data.model.ServiceStatus
+import com.example.notaservis.data.model.ServiceTimelineEntry
 import com.example.notaservis.data.model.StoreProfile
+import com.example.notaservis.domain.ServiceTrackingUtils
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 
@@ -43,6 +46,13 @@ object CloudSyncMapper {
                 "unitPrice" to item.unitPrice.coerceAtLeast(0L)
             )
         }
+        val timelineList = record.serviceTimeline.takeLast(20).map { entry ->
+            mapOf(
+                "status" to entry.status.take(40),
+                "note" to entry.note.take(300),
+                "at" to entry.at.coerceAtLeast(0L)
+            )
+        }
         return mapOf(
             "invoiceNumber" to record.invoiceNumber.take(100),
             "date" to record.date.take(20),
@@ -54,8 +64,50 @@ object CloudSyncMapper {
             "paymentMethod" to record.paymentMethod.name,
             "paymentStatus" to record.paymentStatus.name,
             "notes" to record.notes.take(2000),
+            "serviceStatus" to record.serviceStatus.name,
+            "progressPercent" to record.progressPercent.coerceIn(0, 100),
+            "technicianNote" to record.technicianNote.take(1000),
+            "estimatedFinish" to record.estimatedFinish.take(40),
+            "serviceTimeline" to timelineList,
+            "trackingEnabled" to record.trackingEnabled,
             "clientUpdatedAt" to record.updatedAt.coerceAtLeast(0L),
             "updatedAt" to FieldValue.serverTimestamp()
+        )
+    }
+
+    fun receiptToTrackingUnitMap(record: ReceiptRecord): Map<String, Any> {
+        val timeline = record.serviceTimeline
+            .ifEmpty {
+                listOf(
+                    ServiceTimelineEntry(
+                        status = record.serviceStatus.name,
+                        note = record.technicianNote.take(300),
+                        at = record.updatedAt.coerceAtLeast(0L)
+                    )
+                )
+            }
+            .takeLast(10)
+            .map { entry ->
+                mapOf(
+                    "status" to entry.status.take(40),
+                    "note" to entry.note.take(300),
+                    "at" to entry.at.coerceAtLeast(0L)
+                )
+            }
+        return mapOf(
+            "receiptId" to sanitizeDocId(record.id),
+            "invoiceNumber" to record.invoiceNumber.take(100),
+            "date" to record.date.take(20),
+            "deviceType" to record.device.deviceType.trim().take(200),
+            "complaint" to record.device.complaint.trim().take(400),
+            "accessories" to record.device.accessories.trim().take(300),
+            "serviceStatus" to record.serviceStatus.name,
+            "progressPercent" to record.progressPercent.coerceIn(0, 100),
+            "technicianNote" to record.technicianNote.trim().take(1000),
+            "estimatedFinish" to record.estimatedFinish.trim().take(40),
+            "paymentStatus" to record.paymentStatus.name,
+            "timeline" to timeline,
+            "unitUpdatedAt" to record.updatedAt.coerceAtLeast(0L)
         )
     }
 
@@ -100,6 +152,25 @@ object CloudSyncMapper {
             PaymentStatus.valueOf(doc.getString("paymentStatus").orEmpty())
         }.getOrDefault(PaymentStatus.BELUM_LUNAS)
 
+        val serviceStatus = runCatching {
+            ServiceStatus.valueOf(doc.getString("serviceStatus").orEmpty())
+        }.getOrDefault(ServiceStatus.ANTRI)
+
+        val progressPercent = (doc.getLong("progressPercent")?.toInt() ?: serviceStatus.defaultProgress)
+            .coerceIn(0, 100)
+
+        val timelineRaw = doc.get("serviceTimeline") as? List<*>
+        val timeline = timelineRaw.orEmpty().mapNotNull { entry ->
+            val m = entry as? Map<*, *> ?: return@mapNotNull null
+            ServiceTimelineEntry(
+                status = (m["status"] as? String).orEmpty().ifBlank { serviceStatus.name },
+                note = (m["note"] as? String).orEmpty(),
+                at = (m["at"] as? Number)?.toLong() ?: 0L
+            )
+        }
+
+        val trackingEnabled = doc.getBoolean("trackingEnabled") ?: true
+
         val createdTs = doc.getTimestamp("createdAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
         val updatedTs = doc.getTimestamp("updatedAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
         val clientUpdatedAt = doc.getLong("clientUpdatedAt") ?: updatedTs?.toDate()?.time ?: System.currentTimeMillis()
@@ -119,7 +190,13 @@ object CloudSyncMapper {
             notes = doc.getString("notes").orEmpty(),
             createdAt = createdAt,
             updatedAt = clientUpdatedAt,
-            storeSnapshot = null
+            storeSnapshot = null,
+            serviceStatus = serviceStatus,
+            progressPercent = progressPercent,
+            technicianNote = doc.getString("technicianNote").orEmpty(),
+            estimatedFinish = doc.getString("estimatedFinish").orEmpty(),
+            serviceTimeline = timeline,
+            trackingEnabled = trackingEnabled
         )
     }
 

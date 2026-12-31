@@ -19,6 +19,8 @@ import com.example.notaservis.data.model.LineItem
 import com.example.notaservis.data.model.PaymentMethod
 import com.example.notaservis.data.model.PaymentStatus
 import com.example.notaservis.data.model.ReceiptRecord
+import com.example.notaservis.data.model.ServiceStatus
+import com.example.notaservis.data.model.ServiceTimelineEntry
 import com.example.notaservis.data.model.StoreProfile
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.encodeToString
@@ -39,7 +41,13 @@ data class ReceiptEntity(
     val notes: String,
     val createdAt: Long,
     val updatedAt: Long,
-    val storeSnapshotJson: String?
+    val storeSnapshotJson: String?,
+    val serviceStatus: String = ServiceStatus.ANTRI.name,
+    val progressPercent: Int = ServiceStatus.ANTRI.defaultProgress,
+    val technicianNote: String = "",
+    val estimatedFinish: String = "",
+    val serviceTimelineJson: String = "[]",
+    val trackingEnabled: Int = 1
 )
 
 @Entity(tableName = "expenses")
@@ -79,7 +87,7 @@ interface ExpenseDao {
 
 @Database(
     entities = [ReceiptEntity::class, ExpenseEntity::class],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class ReceiptDatabase : RoomDatabase() {
@@ -111,6 +119,17 @@ abstract class ReceiptDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE receipts ADD COLUMN serviceStatus TEXT NOT NULL DEFAULT 'ANTRI'")
+                db.execSQL("ALTER TABLE receipts ADD COLUMN progressPercent INTEGER NOT NULL DEFAULT 15")
+                db.execSQL("ALTER TABLE receipts ADD COLUMN technicianNote TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE receipts ADD COLUMN estimatedFinish TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE receipts ADD COLUMN serviceTimelineJson TEXT NOT NULL DEFAULT '[]'")
+                db.execSQL("ALTER TABLE receipts ADD COLUMN trackingEnabled INTEGER NOT NULL DEFAULT 1")
+            }
+        }
+
         fun getInstance(context: Context): ReceiptDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -118,7 +137,7 @@ abstract class ReceiptDatabase : RoomDatabase() {
                     ReceiptDatabase::class.java,
                     "nota_servis.db"
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                     .also { INSTANCE = it }
             }
@@ -147,7 +166,13 @@ internal object ReceiptMapper {
             notes = record.notes,
             createdAt = record.createdAt,
             updatedAt = record.updatedAt,
-            storeSnapshotJson = record.storeSnapshot?.let { json.encodeToString(it) }
+            storeSnapshotJson = record.storeSnapshot?.let { json.encodeToString(it) },
+            serviceStatus = record.serviceStatus.name,
+            progressPercent = record.progressPercent.coerceIn(0, 100),
+            technicianNote = record.technicianNote,
+            estimatedFinish = record.estimatedFinish,
+            serviceTimelineJson = json.encodeToString(record.serviceTimeline),
+            trackingEnabled = if (record.trackingEnabled) 1 else 0
         )
     }
 
@@ -168,6 +193,14 @@ internal object ReceiptMapper {
             PaymentStatus.valueOf(entity.paymentStatus)
         }.getOrDefault(PaymentStatus.BELUM_LUNAS)
 
+        val serviceStatus = runCatching {
+            ServiceStatus.valueOf(entity.serviceStatus)
+        }.getOrDefault(ServiceStatus.ANTRI)
+
+        val timeline = runCatching {
+            json.decodeFromString<List<ServiceTimelineEntry>>(entity.serviceTimelineJson)
+        }.getOrDefault(emptyList())
+
         val snapshot = entity.storeSnapshotJson?.let { raw ->
             runCatching { json.decodeFromString<StoreProfile>(raw) }.getOrNull()
         }
@@ -186,7 +219,13 @@ internal object ReceiptMapper {
             notes = entity.notes,
             createdAt = entity.createdAt,
             updatedAt = entity.updatedAt,
-            storeSnapshot = snapshot
+            storeSnapshot = snapshot,
+            serviceStatus = serviceStatus,
+            progressPercent = entity.progressPercent.coerceIn(0, 100),
+            technicianNote = entity.technicianNote,
+            estimatedFinish = entity.estimatedFinish,
+            serviceTimeline = timeline,
+            trackingEnabled = entity.trackingEnabled != 0
         )
     }
 }

@@ -24,15 +24,23 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LaptopMac
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.TrackChanges
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -67,9 +75,15 @@ import androidx.compose.ui.unit.sp
 import com.example.notaservis.R
 import com.example.notaservis.data.model.PaymentStatus
 import com.example.notaservis.data.model.ReceiptRecord
+import com.example.notaservis.data.model.ServiceStatus
 import com.example.notaservis.data.model.StoreProfile
 import com.example.notaservis.domain.ReceiptFormatters
+import com.example.notaservis.domain.ServiceWarrantyChecker
+import com.example.notaservis.domain.WarrantyCheckResult
+import com.example.notaservis.domain.WarrantyLookupState
 import com.example.notaservis.ui.components.PaymentStatusBadge
+import com.example.notaservis.ui.components.ServiceProgressQuickSheet
+import com.example.notaservis.ui.components.ServiceStatusBadge
 import com.example.notaservis.ui.components.WhatsAppShareFormatDialog
 import com.example.notaservis.ui.theme.AppColors
 import com.example.notaservis.ui.theme.JetBrainsMonoFamily
@@ -87,7 +101,9 @@ private enum class HistoryStatusFilter(val label: String, val status: PaymentSta
 fun HistoryScreen(
     history: List<ReceiptRecord>,
     store: StoreProfile,
+    ownerUid: String? = null,
     onLoadReceipt: (ReceiptRecord, Boolean) -> Unit,
+    onUpdateServiceProgress: (String, ServiceStatus, String, String, Boolean) -> Unit = { _, _, _, _, _ -> },
     onDeleteReceipt: (String) -> Unit,
     onCreateNew: () -> Unit,
     onNotify: (String) -> Unit,
@@ -101,6 +117,49 @@ fun HistoryScreen(
     var confirmDeleteId by remember { mutableStateOf<String?>(null) }
     var sendingWaId by remember { mutableStateOf<String?>(null) }
     var waShareTarget by remember { mutableStateOf<Pair<ReceiptRecord, StoreProfile>?>(null) }
+    var progressSheetTarget by remember { mutableStateOf<ReceiptRecord?>(null) }
+    var warrantySnInput by remember { mutableStateOf("") }
+    var warrantyLookupState by remember { mutableStateOf<WarrantyLookupState>(WarrantyLookupState.Idle) }
+
+    val runWarrantyCheck: (String) -> Unit = { rawSn ->
+        warrantySnInput = rawSn
+        val result = ServiceWarrantyChecker.checkWarrantyBySn(rawSn, history)
+        warrantyLookupState = result
+        when (result) {
+            is WarrantyLookupState.Active -> {
+                val info = result.result
+                onNotify(
+                    "Masih Garansi Servis! Kembali ${info.daysElapsed} hari setelah nota ${info.matchedReceipt.invoiceNumber} (sisa ${info.remainingDays} hari)."
+                )
+            }
+            is WarrantyLookupState.Expired -> {
+                val info = result.result
+                onNotify(
+                    "Garansi servis berakhir (${info.daysElapsed} hari sejak nota ${info.matchedReceipt.invoiceNumber})."
+                )
+            }
+            is WarrantyLookupState.NotFound -> {
+                onNotify("Nomor seri tidak ditemukan di riwayat nota.")
+            }
+            WarrantyLookupState.InvalidSn -> {
+                onNotify("Masukkan nomor seri (SN) yang valid minimal 3 karakter.")
+            }
+            WarrantyLookupState.Idle -> Unit
+        }
+    }
+
+    progressSheetTarget?.let { targetRecord ->
+        ServiceProgressQuickSheet(
+            record = targetRecord,
+            store = store,
+            ownerUid = ownerUid,
+            onDismiss = { progressSheetTarget = null },
+            onSave = { newStatus, note, eta, enabled ->
+                onUpdateServiceProgress(targetRecord.id, newStatus, note, eta, enabled)
+            },
+            onNotify = onNotify
+        )
+    }
 
     waShareTarget?.let { (targetRecord, targetStore) ->
         WhatsAppShareFormatDialog(
@@ -135,17 +194,25 @@ fun HistoryScreen(
         )
     }
 
+    val activeWarrantyMap = remember(history) {
+        ServiceWarrantyChecker.findActiveWarrantyForReceipts(history)
+    }
+
     val filteredHistory = remember(history, searchQuery, statusFilter) {
         val q = searchQuery.trim().lowercase()
+        val qNorm = ServiceWarrantyChecker.normalizeSerialNumber(searchQuery)
         history.filter { item ->
             if (statusFilter.status != null && item.paymentStatus != statusFilter.status) {
                 return@filter false
             }
             if (q.isEmpty()) return@filter true
+            val snMatch = item.device.serialNumber.lowercase().contains(q) ||
+                (qNorm.isNotEmpty() && ServiceWarrantyChecker.normalizeSerialNumber(item.device.serialNumber).contains(qNorm))
             item.customerName.lowercase().contains(q) ||
                 item.invoiceNumber.lowercase().contains(q) ||
                 item.device.deviceType.lowercase().contains(q) ||
-                item.customerPhone.lowercase().contains(q)
+                item.customerPhone.lowercase().contains(q) ||
+                snMatch
         }
     }
 
@@ -332,7 +399,7 @@ fun HistoryScreen(
                         onValueChange = { searchQuery = it },
                         placeholder = {
                             Text(
-                                "Cari nama, nomor nota, HP, atau tipe laptop...",
+                                "Cari nama, no. nota, HP, unit, atau SN...",
                                 color = AppColors.Slate400,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -401,6 +468,24 @@ fun HistoryScreen(
                     }
                 }
             }
+        }
+
+        // Service Warranty Check Card (90 Days by Serial Number)
+        item {
+            WarrantyCheckCard(
+                snInput = warrantySnInput,
+                lookupState = warrantyLookupState,
+                onSnInputChange = {
+                    warrantySnInput = it
+                    if (it.isBlank()) warrantyLookupState = WarrantyLookupState.Idle
+                },
+                onCheck = { runWarrantyCheck(warrantySnInput) },
+                onClear = {
+                    warrantySnInput = ""
+                    warrantyLookupState = WarrantyLookupState.Idle
+                },
+                onOpenReceipt = { rec -> onLoadReceipt(rec, true) }
+            )
         }
 
         // Empty States or Receipt Items
@@ -490,10 +575,14 @@ fun HistoryScreen(
             items(filteredHistory, key = { it.id }) { record ->
                 HistoryReceiptCard(
                     record = record,
+                    warrantyInfo = activeWarrantyMap[record.id],
                     isDeleting = confirmDeleteId == record.id,
                     isSendingWa = sendingWaId == record.id,
                     onPreview = { onLoadReceipt(record, true) },
                     onEdit = { onLoadReceipt(record, false) },
+                    onUpdateProgress = { progressSheetTarget = record },
+                    onCheckSnWarranty = { sn -> runWarrantyCheck(sn) },
+                    onOpenWarrantyReceipt = { prevRec -> onLoadReceipt(prevRec, true) },
                     onQuickWhatsApp = {
                         val activeStore = record.storeSnapshot?.let { snap ->
                             if (snap.hasBankAccount()) snap else snap.copy(
@@ -517,12 +606,340 @@ fun HistoryScreen(
 }
 
 @Composable
+private fun WarrantyCheckCard(
+    snInput: String,
+    lookupState: WarrantyLookupState,
+    onSnInputChange: (String) -> Unit,
+    onCheck: () -> Unit,
+    onClear: () -> Unit,
+    onOpenReceipt: (ReceiptRecord) -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = Color.White,
+        border = BorderStroke(1.dp, AppColors.Slate200),
+        shadowElevation = 1.dp,
+        modifier = Modifier.testTag("warranty_check_card")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = AppColors.Emerald50,
+                    border = BorderStroke(1.dp, AppColors.Emerald200)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.VerifiedUser,
+                        contentDescription = null,
+                        tint = AppColors.Emerald700,
+                        modifier = Modifier
+                            .padding(6.dp)
+                            .size(16.dp)
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Cek Garansi Servis (90 Hari)",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = AppColors.Slate900
+                    )
+                    Text(
+                        text = "Masukkan nomor seri (SN) untuk cek apakah unit masih dalam masa garansi.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AppColors.Slate500
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = snInput,
+                    onValueChange = onSnInputChange,
+                    placeholder = {
+                        Text(
+                            "Contoh: SN-LNV-82H7...",
+                            color = AppColors.Slate400,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = editorFieldColors(containerColor = AppColors.Slate50),
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Characters,
+                        imeAction = ImeAction.Search
+                    ),
+                    keyboardActions = KeyboardActions(onSearch = { onCheck() }),
+                    trailingIcon = if (snInput.isNotEmpty()) {
+                        {
+                            IconButton(onClick = onClear) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = "Bersihkan nomor seri",
+                                    tint = AppColors.Slate500
+                                )
+                            }
+                        }
+                    } else null,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("warranty_sn_input")
+                )
+
+                Button(
+                    onClick = onCheck,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = AppColors.Blue700,
+                        contentColor = Color.White
+                    ),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("warranty_check_button")
+                ) {
+                    Text("Cek", style = MaterialTheme.typography.labelLarge)
+                }
+            }
+
+            when (lookupState) {
+                WarrantyLookupState.Idle -> Unit
+                WarrantyLookupState.InvalidSn -> {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = AppColors.Slate50,
+                        border = BorderStroke(1.dp, AppColors.Slate200)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Info,
+                                contentDescription = null,
+                                tint = AppColors.Slate500,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "Masukkan nomor seri (SN) yang valid minimal 3 karakter.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = AppColors.Slate600
+                            )
+                        }
+                    }
+                }
+                is WarrantyLookupState.NotFound -> {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = AppColors.Slate50,
+                        border = BorderStroke(1.dp, AppColors.Slate200),
+                        modifier = Modifier.testTag("warranty_result_not_found")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Info,
+                                contentDescription = null,
+                                tint = AppColors.Slate600,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "Nomor seri \"${lookupState.normalizedSn}\" tidak ditemukan di riwayat nota.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = AppColors.Slate700
+                            )
+                        }
+                    }
+                }
+                is WarrantyLookupState.Active -> {
+                    val info = lookupState.result
+                    val rec = info.matchedReceipt
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = AppColors.Emerald50,
+                        border = BorderStroke(1.dp, AppColors.Emerald200),
+                        modifier = Modifier.testTag("warranty_result_active")
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.VerifiedUser,
+                                    contentDescription = "Masih garansi servis",
+                                    tint = AppColors.Emerald700,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "MASIH GARANSI SERVIS",
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            letterSpacing = 0.5.sp
+                                        ),
+                                        color = AppColors.Emerald800
+                                    )
+                                    Text(
+                                        text = "Kembali ${info.daysElapsed} hari setelah nota terbit · Sisa ${info.remainingDays} hari",
+                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = AppColors.Emerald700
+                                    )
+                                }
+                            }
+                            HorizontalDivider(color = AppColors.Emerald200)
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = "${rec.invoiceNumber} · ${rec.customerName.trim().ifEmpty { "Pelanggan Umum" }}",
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontFamily = JetBrainsMonoFamily,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = AppColors.Slate900
+                                )
+                                val unitText = rec.device.deviceType.trim().ifEmpty { "Unit Servis" }
+                                Text(
+                                    text = "$unitText · Terbit: ${ReceiptFormatters.formatDateIndo(rec.date)}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = AppColors.Slate700
+                                )
+                                Text(
+                                    text = "Batas garansi (${ServiceWarrantyChecker.WARRANTY_DAYS} hari): ${ReceiptFormatters.formatDateIndo(info.warrantyUntilDate)}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = AppColors.Emerald800
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = { onOpenReceipt(rec) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("warranty_open_receipt_button"),
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, AppColors.Emerald600),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = AppColors.Emerald800)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Visibility,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Lihat Nota Sebelumnya", style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                    }
+                }
+                is WarrantyLookupState.Expired -> {
+                    val info = lookupState.result
+                    val rec = info.matchedReceipt
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = AppColors.Amber50,
+                        border = BorderStroke(1.dp, AppColors.Amber200),
+                        modifier = Modifier.testTag("warranty_result_expired")
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.WarningAmber,
+                                    contentDescription = "Garansi berakhir",
+                                    tint = AppColors.Amber700,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "GARANSI SERVIS BERAKHIR",
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            letterSpacing = 0.5.sp
+                                        ),
+                                        color = AppColors.Amber900
+                                    )
+                                    Text(
+                                        text = "Sudah ${info.daysElapsed} hari sejak nota terbit (lewat ${info.expiredDaysAgo} hari dari batas ${ServiceWarrantyChecker.WARRANTY_DAYS} hari)",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = AppColors.Amber700
+                                    )
+                                }
+                            }
+                            HorizontalDivider(color = AppColors.Amber200)
+                            Text(
+                                text = "${rec.invoiceNumber} · ${rec.customerName.trim().ifEmpty { "Pelanggan Umum" }} · ${ReceiptFormatters.formatDateIndo(rec.date)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = AppColors.Slate700
+                            )
+                            OutlinedButton(
+                                onClick = { onOpenReceipt(rec) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("warranty_open_receipt_button"),
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, AppColors.Amber600),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = AppColors.Amber900)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Visibility,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Lihat Nota Sebelumnya", style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun HistoryReceiptCard(
     record: ReceiptRecord,
+    warrantyInfo: WarrantyCheckResult?,
     isDeleting: Boolean,
     isSendingWa: Boolean,
     onPreview: () -> Unit,
     onEdit: () -> Unit,
+    onUpdateProgress: () -> Unit,
+    onCheckSnWarranty: (String) -> Unit,
+    onOpenWarrantyReceipt: (ReceiptRecord) -> Unit,
     onQuickWhatsApp: () -> Unit,
     onRequestDelete: () -> Unit,
     onConfirmDelete: () -> Unit,
@@ -615,6 +1032,27 @@ private fun HistoryReceiptCard(
                                 }
                             }
                         }
+                        if (record.device.serialNumber.trim().isNotEmpty()) {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = AppColors.Blue50,
+                                border = BorderStroke(1.dp, AppColors.Blue200),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable { onCheckSnWarranty(record.device.serialNumber.trim()) }
+                            ) {
+                                Text(
+                                    text = "SN: ${record.device.serialNumber.trim()}",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = JetBrainsMonoFamily
+                                    ),
+                                    color = AppColors.Blue700,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
                     }
 
                     Spacer(modifier = Modifier.width(10.dp))
@@ -633,6 +1071,11 @@ private fun HistoryReceiptCard(
                             color = AppColors.Slate900
                         )
                         PaymentStatusBadge(status = record.paymentStatus)
+                        ServiceStatusBadge(
+                            status = record.serviceStatus,
+                            progressPercent = record.progressPercent,
+                            compact = true
+                        )
                         if (totals.remainingDue > 0L) {
                             Text(
                                 text = "Sisa: ${ReceiptFormatters.formatRupiah(totals.remainingDue)}",
@@ -650,6 +1093,38 @@ private fun HistoryReceiptCard(
                                     fontFeatureSettings = "tnum"
                                 ),
                                 color = AppColors.Slate500
+                            )
+                        }
+                    }
+                }
+
+                if (warrantyInfo != null && warrantyInfo.isActiveWarranty) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = AppColors.Emerald50,
+                        border = BorderStroke(1.dp, AppColors.Emerald200),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { onOpenWarrantyReceipt(warrantyInfo.matchedReceipt) }
+                            .testTag("history_warranty_badge_${record.invoiceNumber}")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.VerifiedUser,
+                                contentDescription = "Masih garansi servis",
+                                tint = AppColors.Emerald700,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "Masih Garansi Servis · Kembali ${warrantyInfo.daysElapsed} hari dari ${warrantyInfo.matchedReceipt.invoiceNumber} (sisa ${warrantyInfo.remainingDays} hari)",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = AppColors.Emerald800,
+                                modifier = Modifier.weight(1f)
                             )
                         }
                     }
@@ -728,6 +1203,26 @@ private fun HistoryReceiptCard(
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text("Edit", style = MaterialTheme.typography.labelMedium)
+                        }
+
+                        Surface(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable(onClick = onUpdateProgress)
+                                .testTag("history_progress_${record.invoiceNumber}"),
+                            shape = RoundedCornerShape(10.dp),
+                            color = AppColors.Blue50,
+                            border = BorderStroke(1.dp, AppColors.Blue200)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.TrackChanges,
+                                    contentDescription = "Update progres servis",
+                                    tint = AppColors.Blue700,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
 
                         Surface(

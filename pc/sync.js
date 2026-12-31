@@ -108,6 +108,135 @@
     return out;
   }
 
+  const VALID_SERVICE_STATUSES = [
+    'ANTRI', 'PENGECEKAN', 'MENUNGGU_PART', 'PROSES_SERVIS',
+    'SIAP_DIAMBIL', 'SELESAI', 'BATAL'
+  ];
+
+  const DEFAULT_PROGRESS = {
+    ANTRI: 15,
+    PENGECEKAN: 35,
+    MENUNGGU_PART: 50,
+    PROSES_SERVIS: 70,
+    SIAP_DIAMBIL: 90,
+    SELESAI: 100,
+    BATAL: 100
+  };
+
+  function normalizeServiceStatus(raw) {
+    const s = String(raw || '').toUpperCase();
+    return VALID_SERVICE_STATUSES.includes(s) ? s : 'ANTRI';
+  }
+
+  function normalizeWhatsAppNumber(raw) {
+    const digits = String(raw || '').replace(/\D/g, '');
+    if (digits.length < 8) return '';
+    if (digits.startsWith('62')) return digits;
+    if (digits.startsWith('0')) return '62' + digits.slice(1);
+    if (digits.startsWith('8')) return '62' + digits;
+    return digits;
+  }
+
+  async function sha256Hex(input) {
+    const enc = new TextEncoder().encode(String(input || ''));
+    const buf = await crypto.subtle.digest('SHA-256', enc);
+    const bytes = new Uint8Array(buf);
+    let hex = '';
+    for (let i = 0; i < bytes.length; i++) {
+      hex += bytes[i].toString(16).padStart(2, '0');
+    }
+    return hex;
+  }
+
+  async function computeStoreScope(ownerUid) {
+    const hex = await sha256Hex(String(ownerUid || '').trim());
+    return hex.slice(0, 12);
+  }
+
+  async function computeTrackingKey(ownerUid, rawPhone) {
+    const norm = normalizeWhatsAppNumber(rawPhone);
+    const uid = String(ownerUid || '').trim();
+    if (!uid || !norm) return null;
+    const scope = await computeStoreScope(uid);
+    const phoneHash = (await sha256Hex(`${scope}:${norm}`)).slice(0, 32);
+    return `trk_${scope}_${phoneHash}`;
+  }
+
+  function maskCustomerName(rawName) {
+    const cleaned = String(rawName || '').trim();
+    if (!cleaned) return 'Pelanggan';
+    return cleaned.split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 4)
+      .map((part) => (part.length <= 1 ? `${part}*` : part[0] + '*'.repeat(Math.min(part.length - 1, 4))))
+      .join(' ')
+      .slice(0, 80);
+  }
+
+  function buildTrackingBaseUrl(st) {
+    const repo = String((st && st.githubRepo) || 'ragil3290-hub/project').trim();
+    const parts = repo.split('/').filter(Boolean);
+    if (parts.length >= 2) {
+      return `https://${parts[0].toLowerCase()}.github.io/${parts[1]}/track.html`;
+    }
+    return 'https://ragil3290-hub.github.io/project/track.html';
+  }
+
+  async function buildTrackingUrl(st, rawPhone) {
+    const base = buildTrackingBaseUrl(st);
+    const norm = normalizeWhatsAppNumber(rawPhone);
+    const params = [];
+    if (session && session.uid) {
+      const scope = await computeStoreScope(session.uid);
+      params.push(`t=${encodeURIComponent(scope)}`);
+    }
+    if (norm) params.push(`wa=${encodeURIComponent(norm)}`);
+    return params.length ? `${base}?${params.join('&')}` : base;
+  }
+
+  function normalizeTimeline(rawList, fallbackStatus, fallbackNote, fallbackAt) {
+    const arr = Array.isArray(rawList) ? rawList : [];
+    const cleaned = arr.map((e) => ({
+      status: normalizeServiceStatus(e && e.status),
+      note: String((e && e.note) || '').trim().slice(0, 300),
+      at: Math.max(0, Math.round(Number(e && e.at) || 0))
+    })).slice(-20);
+    if (!cleaned.length) {
+      cleaned.push({
+        status: normalizeServiceStatus(fallbackStatus),
+        note: String(fallbackNote || '').trim().slice(0, 300),
+        at: Math.max(0, Math.round(Number(fallbackAt) || Date.now()))
+      });
+    }
+    return cleaned;
+  }
+
+  function buildTrackingUnitObj(record) {
+    const dev = record.device || {};
+    const svcStatus = normalizeServiceStatus(record.serviceStatus);
+    const pctRaw = Number(record.progressPercent);
+    const progressPercent = Number.isFinite(pctRaw)
+      ? Math.max(0, Math.min(100, Math.round(pctRaw)))
+      : DEFAULT_PROGRESS[svcStatus];
+    const updatedAt = Math.max(0, Math.round(Number(record.updatedAt) || Date.now()));
+    const timeline = normalizeTimeline(record.serviceTimeline, svcStatus, record.technicianNote, updatedAt).slice(-10);
+    return {
+      receiptId: sanitizeDocId(record.id),
+      invoiceNumber: String(record.invoiceNumber || '').slice(0, 100),
+      date: String(record.date || '').slice(0, 20),
+      deviceType: String(dev.deviceType || '').trim().slice(0, 200),
+      complaint: String(dev.complaint || '').trim().slice(0, 400),
+      accessories: String(dev.accessories || '').trim().slice(0, 300),
+      serviceStatus: svcStatus,
+      progressPercent,
+      technicianNote: String(record.technicianNote || '').trim().slice(0, 1000),
+      estimatedFinish: String(record.estimatedFinish || '').trim().slice(0, 40),
+      paymentStatus: ['LUNAS', 'DP', 'BELUM_LUNAS'].includes(record.paymentStatus) ? record.paymentStatus : 'BELUM_LUNAS',
+      timeline,
+      unitUpdatedAt: updatedAt
+    };
+  }
+
   function buildReceiptFields(record) {
     const dev = record.device || {};
     const items = (Array.isArray(record.items) ? record.items : []).slice(0, 100).map((it) => ({
@@ -117,6 +246,13 @@
       qty: Math.max(0, Math.round(Number(it.qty) || 0)),
       unitPrice: Math.max(0, Math.round(Number(it.unitPrice) || 0))
     }));
+    const svcStatus = normalizeServiceStatus(record.serviceStatus);
+    const pctRaw = Number(record.progressPercent);
+    const progressPercent = Number.isFinite(pctRaw)
+      ? Math.max(0, Math.min(100, Math.round(pctRaw)))
+      : DEFAULT_PROGRESS[svcStatus];
+    const updatedAt = Math.max(0, Math.round(Number(record.updatedAt) || Date.now()));
+    const serviceTimeline = normalizeTimeline(record.serviceTimeline, svcStatus, record.technicianNote, updatedAt);
     return {
       invoiceNumber: String(record.invoiceNumber || '').slice(0, 100),
       date: String(record.date || '').slice(0, 20),
@@ -133,7 +269,13 @@
       paymentMethod: record.paymentMethod === 'TRANSFER' ? 'TRANSFER' : 'TUNAI',
       paymentStatus: ['LUNAS', 'DP', 'BELUM_LUNAS'].includes(record.paymentStatus) ? record.paymentStatus : 'BELUM_LUNAS',
       notes: String(record.notes || '').slice(0, 2000),
-      clientUpdatedAt: Math.max(0, Math.round(Number(record.updatedAt) || Date.now()))
+      serviceStatus: svcStatus,
+      progressPercent,
+      technicianNote: String(record.technicianNote || '').slice(0, 1000),
+      estimatedFinish: String(record.estimatedFinish || '').slice(0, 40),
+      serviceTimeline,
+      trackingEnabled: record.trackingEnabled !== false,
+      clientUpdatedAt: updatedAt
     };
   }
 
@@ -618,6 +760,8 @@
         const remoteTs = Number(remote.clientUpdatedAt || 0);
         const localTs = local ? Number(local.updatedAt || 0) : -1;
         if (!local || remoteTs > localTs) {
+          const rStatus = normalizeServiceStatus(remote.serviceStatus);
+          const rPct = Number(remote.progressPercent);
           const mapped = {
             id: docId,
             invoiceNumber: remote.invoiceNumber || '',
@@ -630,6 +774,12 @@
             paymentMethod: remote.paymentMethod === 'TRANSFER' ? 'TRANSFER' : 'TUNAI',
             paymentStatus: remote.paymentStatus || 'BELUM_LUNAS',
             notes: remote.notes || '',
+            serviceStatus: rStatus,
+            progressPercent: Number.isFinite(rPct) ? Math.max(0, Math.min(100, Math.round(rPct))) : DEFAULT_PROGRESS[rStatus],
+            technicianNote: remote.technicianNote || '',
+            estimatedFinish: remote.estimatedFinish || '',
+            serviceTimeline: Array.isArray(remote.serviceTimeline) ? remote.serviceTimeline : [],
+            trackingEnabled: remote.trackingEnabled !== false,
             createdAt: Number(remote.createdAt || remoteTs || Date.now()),
             updatedAt: remoteTs || Date.now(),
             storeSnapshot: local ? local.storeSnapshot : null
@@ -743,14 +893,75 @@
     }
   }
 
-  function pushReceipt(record) {
+  async function upsertPublicTrackingUnit(uid, record, st) {
+    if (!uid || !record) return;
+    if (record.trackingEnabled === false) {
+      await removePublicTrackingUnit(uid, record.id, record.customerPhone);
+      return;
+    }
+    const key = await computeTrackingKey(uid, record.customerPhone);
+    if (!key) return;
+    const docPath = `publicTracking/${key}`;
+    const existing = await fsGet(docPath).catch(() => null);
+    const existingUnits = existing && Array.isArray(existing.units) ? existing.units : [];
+    const receiptId = sanitizeDocId(record.id);
+    const nextUnit = buildTrackingUnitObj(record);
+    const mergedUnits = existingUnits
+      .filter((u) => u && u.receiptId !== receiptId)
+      .concat([nextUnit])
+      .sort((a, b) => Number(b.unitUpdatedAt || 0) - Number(a.unitUpdatedAt || 0))
+      .slice(0, 20);
+    const payload = {
+      customerNameMasked: maskCustomerName(record.customerName),
+      storeName: String((st && st.name) || 'Huda Instink Comp').slice(0, 120),
+      storeWhatsapp: String((st && st.whatsapp) || '').slice(0, 50),
+      storeAddress: String((st && st.address) || '').slice(0, 300),
+      units: mergedUnits
+    };
+    await fsCommitUpsert(docPath, payload, Boolean(existing));
+  }
+
+  async function removePublicTrackingUnit(uid, receiptId, customerPhone) {
+    if (!uid || !customerPhone) return;
+    const key = await computeTrackingKey(uid, customerPhone);
+    if (!key) return;
+    const docPath = `publicTracking/${key}`;
+    const existing = await fsGet(docPath).catch(() => null);
+    if (!existing) return;
+    const existingUnits = Array.isArray(existing.units) ? existing.units : [];
+    const cleanId = sanitizeDocId(receiptId);
+    const filtered = existingUnits.filter((u) => u && u.receiptId !== cleanId);
+    if (filtered.length === existingUnits.length) return;
+    if (!filtered.length) {
+      await fsDelete(docPath).catch(() => {});
+      return;
+    }
+    const payload = {
+      customerNameMasked: String(existing.customerNameMasked || 'Pelanggan').slice(0, 80),
+      storeName: String(existing.storeName || 'Huda Instink Comp').slice(0, 120),
+      storeWhatsapp: String(existing.storeWhatsapp || '').slice(0, 50),
+      storeAddress: String(existing.storeAddress || '').slice(0, 300),
+      units: filtered.slice(0, 20)
+    };
+    await fsCommitUpsert(docPath, payload, true).catch(() => {});
+  }
+
+  function pushReceipt(record, previousPhone) {
     if (!session) return;
+    const uid = session.uid;
     const docId = sanitizeDocId(record.id);
+    const activeStore = (callbacks && callbacks.getLocalData ? callbacks.getLocalData().store : null) || record.storeSnapshot || {};
     status = 'SYNCING';
     emitState();
-    fsUpsertSmart(`users/${session.uid}/receipts/${docId}`, buildReceiptFields(record), knownCloudReceiptIds.has(docId))
-      .then(() => {
+    fsUpsertSmart(`users/${uid}/receipts/${docId}`, buildReceiptFields(record), knownCloudReceiptIds.has(docId))
+      .then(async () => {
         knownCloudReceiptIds.add(docId);
+        const prevNorm = normalizeWhatsAppNumber(previousPhone);
+        const nextNorm = normalizeWhatsAppNumber(record.customerPhone);
+        if (prevNorm && prevNorm !== nextNorm) {
+          await removePublicTrackingUnit(uid, docId, previousPhone).catch(() => {});
+        }
+        await upsertPublicTrackingUnit(uid, record, activeStore).catch(() => {});
         status = 'SYNCED';
         lastSyncedAt = timeNow();
         statusMessage = '';
@@ -763,16 +974,20 @@
       });
   }
 
-  function deleteReceipt(id) {
+  function deleteReceipt(id, customerPhone) {
     if (!session) return;
+    const uid = session.uid;
     const docId = sanitizeDocId(id);
     pendingDeleteReceiptIds.add(docId);
     status = 'SYNCING';
     emitState();
-    fsDelete(`users/${session.uid}/receipts/${docId}`)
-      .then(() => {
+    fsDelete(`users/${uid}/receipts/${docId}`)
+      .then(async () => {
         pendingDeleteReceiptIds.delete(docId);
         knownCloudReceiptIds.delete(docId);
+        if (customerPhone) {
+          await removePublicTrackingUnit(uid, docId, customerPhone).catch(() => {});
+        }
         status = 'SYNCED';
         lastSyncedAt = timeNow();
         statusMessage = '';
@@ -892,6 +1107,9 @@
     pushExpense,
     deleteExpense,
     scheduleStorePush,
-    setCustomClientId
+    setCustomClientId,
+    normalizeWhatsAppNumber,
+    buildTrackingUrl,
+    getUid: () => (session ? session.uid : null)
   };
 })();

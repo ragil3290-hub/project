@@ -1452,6 +1452,31 @@ body.preview-readonly #btnInstallPwa {
   cursor: pointer;
   padding: 0;
 }
+.warranty-block-banner {
+  border-radius: 12px;
+  padding: 11px 13px;
+  background: var(--red-50);
+  border: 1px solid var(--red-200);
+  color: var(--red-700);
+  font-size: 12.5px;
+  line-height: 1.45;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.warranty-block-title {
+  font-weight: 800;
+  font-size: 13px;
+  color: var(--red-700);
+}
+.btn-warranty-blocked {
+  background: var(--red-50) !important;
+  color: var(--red-700) !important;
+  border: 1px solid var(--red-200) !important;
+}
+.btn-warranty-blocked:hover {
+  background: var(--red-200) !important;
+}
 
 /* Print Layout (Direct PC Printer / Save PDF) */
 @media print {

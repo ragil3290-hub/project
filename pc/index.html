@@ -130,6 +130,7 @@
                     <label for="inputSerialNumber">Nomor Seri (SN)</label>
                     <input type="text" id="inputSerialNumber" class="mono" placeholder="Opsional" />
                   </div>
+                  <div id="editorWarrantyAlert" class="col-span-2" style="display:none;"></div>
                   <div class="field col-span-2">
                     <label for="inputComplaint">Keluhan Awal</label>
                     <textarea id="inputComplaint" placeholder="Contoh: Mati total, keyboard error, tinta macet"></textarea>
@@ -194,6 +195,7 @@
                     <textarea id="inputNotes" placeholder="Contoh: Garansi berlaku 30 hari untuk kerusakan yang sama"></textarea>
                   </div>
                 </div>
+                <div id="editorSaveWarrantyAlert" style="display:none; margin-top:12px;"></div>
                 <div style="display:flex; gap:10px; margin-top:14px; flex-wrap:wrap;">
                   <button type="button" class="btn btn-primary" id="btnSaveHistory">Simpan ke Riwayat</button>
                   <button type="button" class="btn btn-outline" id="btnResetDraft">Kosongkan Form</button>
@@ -697,6 +699,21 @@
       <div class="modal-actions">
         <button type="button" class="btn btn-outline" id="btnCloseSvcModal">Batal</button>
         <button type="button" class="btn btn-primary" id="btnSaveSvcModal">Simpan &amp; Sinkronkan</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: NOTA BARU DIBLOKIR (UNIT MASIH GARANSI) -->
+  <div class="modal-backdrop" id="warrantyBlockModal">
+    <div class="modal">
+      <h3 style="color:var(--red-700);">Nota Tidak Dapat Dibuat</h3>
+      <p style="margin:0 0 10px; font-size:13px; color:var(--slate-700);">
+        Unit dengan nomor seri (SN) ini masih dalam masa garansi servis (90 hari).
+      </p>
+      <div id="warrantyBlockModalBody" class="warranty-result warranty-active" style="margin-top:0;"></div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-outline" id="btnCloseWarrantyBlockModal">Tutup</button>
+        <button type="button" class="btn btn-success" id="btnOpenWarrantyBlockPrev">Lihat Nota Sebelumnya</button>
       </div>
     </div>
   </div>

@@ -49,6 +49,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -102,6 +103,8 @@ import com.example.notaservis.ui.components.SectionHeaderRow
 import com.example.notaservis.ui.components.ServiceProgressCard
 import com.example.notaservis.ui.components.StoreLogoBox
 import com.example.notaservis.ui.theme.AppColors
+import com.example.notaservis.domain.ServiceWarrantyChecker
+import com.example.notaservis.domain.WarrantyLookupState
 import com.example.notaservis.ui.theme.JetBrainsMonoFamily
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -137,6 +140,7 @@ fun ReceiptEditorScreen(
     onEstimatedFinishChange: (String) -> Unit = {},
     onTrackingEnabledChange: (Boolean) -> Unit = {},
     onSaveToHistory: () -> Unit,
+    onOpenWarrantyReceipt: (com.example.notaservis.data.model.ReceiptRecord) -> Unit = {},
     onOpenPreview: () -> Unit,
     onNotify: (String) -> Unit,
     modifier: Modifier = Modifier
@@ -146,6 +150,27 @@ fun ReceiptEditorScreen(
     val store = uiState.store
     val totals = uiState.totals
     val storeName = store.name.trim().ifEmpty { StoreProfile.DEFAULT_NAME }
+
+    val activeWarrantyConflict = remember(
+        draft.id,
+        draft.device.serialNumber,
+        draft.date,
+        uiState.history,
+        uiState.isSavedInHistory
+    ) {
+        if (uiState.isSavedInHistory || uiState.history.any { it.id == draft.id }) {
+            null
+        } else {
+            val refDate = draft.date.ifBlank { ServiceWarrantyChecker.todayIso() }
+            val result = ServiceWarrantyChecker.checkWarrantyBySn(
+                sn = draft.device.serialNumber,
+                history = uiState.history,
+                referenceDate = refDate,
+                excludeReceiptId = draft.id
+            )
+            (result as? WarrantyLookupState.Active)?.result
+        }
+    }
 
     var showDatePicker by remember { mutableStateOf(false) }
 
@@ -564,6 +589,59 @@ fun ReceiptEditorScreen(
                         monospace = true,
                         modifier = Modifier.testTag("device_sn_input")
                     )
+                    if (activeWarrantyConflict != null) {
+                        val prev = activeWarrantyConflict.matchedReceipt
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = AppColors.Red50,
+                            border = BorderStroke(1.dp, AppColors.Red200),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("editor_warranty_conflict_banner")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.VerifiedUser,
+                                        contentDescription = "Unit masih masa garansi",
+                                        tint = AppColors.Red700,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = "Unit Masih dalam Masa Garansi",
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                        color = AppColors.Red700
+                                    )
+                                }
+                                Text(
+                                    text = "Nota baru tidak dapat dibuat. SN ini tercatat pada nota ${prev.invoiceNumber} (${ReceiptFormatters.formatDateIndo(prev.date)}) — kembali ${activeWarrantyConflict.daysElapsed} hari, sisa garansi ${activeWarrantyConflict.remainingDays} hari.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = AppColors.Slate800
+                                )
+                                OutlinedButton(
+                                    onClick = { onOpenWarrantyReceipt(prev) },
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, AppColors.Red600),
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = AppColors.Red700)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Visibility,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Lihat Nota Sebelumnya", style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                        }
+                    }
                     EditorTextField(
                         label = "Keluhan Awal",
                         value = draft.device.complaint,
@@ -981,11 +1059,39 @@ fun ReceiptEditorScreen(
             onNotify = onNotify
         )
 
+        if (activeWarrantyConflict != null) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = AppColors.Red50,
+                border = BorderStroke(1.dp, AppColors.Red200),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.ErrorOutline,
+                        contentDescription = null,
+                        tint = AppColors.Red700,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "Tidak dapat membuat nota baru: SN masih garansi (${activeWarrantyConflict.matchedReceipt.invoiceNumber}, sisa ${activeWarrantyConflict.remainingDays} hari).",
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = AppColors.Red700
+                    )
+                }
+            }
+        }
+
         // Bottom Action Dock
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            val isWarrantyBlocked = activeWarrantyConflict != null
             OutlinedButton(
                 onClick = onSaveToHistory,
                 modifier = Modifier
@@ -993,13 +1099,17 @@ fun ReceiptEditorScreen(
                     .heightIn(min = 52.dp)
                     .testTag("save_receipt_button"),
                 shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, AppColors.Slate300),
+                border = BorderStroke(1.dp, if (isWarrantyBlocked) AppColors.Red200 else AppColors.Slate300),
                 colors = ButtonDefaults.outlinedButtonColors(
-                    containerColor = Color.White,
-                    contentColor = AppColors.Slate900
+                    containerColor = if (isWarrantyBlocked) AppColors.Red50 else Color.White,
+                    contentColor = if (isWarrantyBlocked) AppColors.Red700 else AppColors.Slate900
                 )
             ) {
-                Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(
+                    imageVector = if (isWarrantyBlocked) Icons.Default.ErrorOutline else Icons.Default.Save,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = if (uiState.isSavedInHistory) "Perbarui" else "Simpan Nota",

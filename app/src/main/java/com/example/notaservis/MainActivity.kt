@@ -34,12 +34,14 @@ import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.NoteAdd
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.NoteAdd
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -58,6 +60,9 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import com.example.notaservis.domain.ReceiptFormatters
+import com.example.notaservis.domain.ServiceWarrantyChecker
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.VerticalDivider
@@ -153,6 +158,89 @@ fun NotaServisMainScreen(
                 val opened = AppUpdateChecker.openUpdateUrl(context, pendingUpdate.downloadUrl)
                 if (!opened) {
                     viewModel.showToast("Tidak dapat membuka tautan unduhan pembaruan.")
+                }
+            }
+        )
+    }
+
+    val warrantyConflict = uiState.warrantyBlockConflict
+    if (warrantyConflict != null) {
+        val prev = warrantyConflict.matchedReceipt
+        val unitLabel = prev.device.deviceType.trim().ifEmpty { "Unit Servis" }
+        val customerLabel = prev.customerName.trim().ifEmpty { "Pelanggan Umum" }
+        AlertDialog(
+            onDismissRequest = { viewModel.dismissWarrantyBlockDialog() },
+            icon = {
+                Icon(
+                    imageVector = Icons.Default.VerifiedUser,
+                    contentDescription = "Masih masa garansi servis",
+                    tint = AppColors.Red600
+                )
+            },
+            title = {
+                Text(
+                    text = "Nota Tidak Dapat Dibuat",
+                    style = MaterialTheme.typography.titleMedium
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Unit dengan nomor seri (SN) ini masih dalam masa garansi servis (${ServiceWarrantyChecker.WARRANTY_DAYS} hari).",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = AppColors.Slate700
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = AppColors.Emerald50
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Text(
+                                text = "SN: ${warrantyConflict.normalizedSn}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = AppColors.Emerald800
+                            )
+                            Text(
+                                text = "${prev.invoiceNumber} · $customerLabel",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = AppColors.Slate900
+                            )
+                            Text(
+                                text = "$unitLabel · Terbit: ${ReceiptFormatters.formatDateIndo(prev.date)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = AppColors.Slate700
+                            )
+                            Text(
+                                text = "Kembali ${warrantyConflict.daysElapsed} hari · Sisa garansi ${warrantyConflict.remainingDays} hari (s/d ${ReceiptFormatters.formatDateIndo(warrantyConflict.warrantyUntilDate)})",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = AppColors.Emerald700
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.dismissWarrantyBlockDialog()
+                        viewModel.loadFromHistory(prev, openPreview = true)
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = AppColors.Emerald700,
+                        contentColor = Color.White
+                    )
+                ) {
+                    Text("Lihat Nota Sebelumnya")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { viewModel.dismissWarrantyBlockDialog() }) {
+                    Text("Tutup")
                 }
             }
         )
@@ -644,6 +732,7 @@ private fun ReceiptEditorContent(
         onEstimatedFinishChange = { eta -> viewModel.updateEstimatedFinish(eta) },
         onTrackingEnabledChange = { enabled -> viewModel.updateTrackingEnabled(enabled) },
         onSaveToHistory = { viewModel.saveCurrentDraftToHistory() },
+        onOpenWarrantyReceipt = { prevRec -> viewModel.loadFromHistory(prevRec, openPreview = true) },
         onOpenPreview = { viewModel.selectTab(AppTab.PREVIEW) },
         onNotify = { viewModel.showToast(it) },
         modifier = modifier

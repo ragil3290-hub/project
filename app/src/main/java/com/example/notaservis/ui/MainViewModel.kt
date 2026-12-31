@@ -21,6 +21,9 @@ import com.example.notaservis.data.remote.CloudSyncRepository
 import com.example.notaservis.data.repository.ReceiptRepository
 import com.example.notaservis.domain.ReceiptFormatters
 import com.example.notaservis.domain.ServiceTrackingUtils
+import com.example.notaservis.domain.ServiceWarrantyChecker
+import com.example.notaservis.domain.WarrantyCheckResult
+import com.example.notaservis.domain.WarrantyLookupState
 import com.example.notaservis.ui.components.CloudSyncUiState
 import com.example.notaservis.util.AppUpdateChecker
 import com.example.notaservis.util.AppUpdateInfo
@@ -64,7 +67,8 @@ data class MainUiState(
     val availableUpdate: AppUpdateInfo? = null,
     val updateStatusMessage: String? = null,
     val updateCheckError: Boolean = false,
-    val showUpdateDialog: Boolean = false
+    val showUpdateDialog: Boolean = false,
+    val warrantyBlockConflict: WarrantyCheckResult? = null
 )
 
 private fun createEmptyItem(category: ItemCategory = ItemCategory.SERVIS): LineItem {
@@ -405,8 +409,32 @@ class MainViewModel(
         updateDraft { it.copy(trackingEnabled = enabled) }
     }
 
+    fun findActiveWarrantyConflictForDraft(state: MainUiState = _uiState.value): WarrantyCheckResult? {
+        if (state.isSavedInHistory || state.history.any { it.id == state.draft.id }) return null
+        val refDate = state.draft.date.ifBlank { ServiceWarrantyChecker.todayIso() }
+        val lookup = ServiceWarrantyChecker.checkWarrantyBySn(
+            sn = state.draft.device.serialNumber,
+            history = state.history,
+            referenceDate = refDate,
+            excludeReceiptId = state.draft.id
+        )
+        return (lookup as? WarrantyLookupState.Active)?.result
+    }
+
+    fun dismissWarrantyBlockDialog() {
+        _uiState.update { it.copy(warrantyBlockConflict = null) }
+    }
+
     fun saveCurrentDraftToHistory() {
         val state = _uiState.value
+        val warrantyConflict = findActiveWarrantyConflictForDraft(state)
+        if (warrantyConflict != null) {
+            _uiState.update { it.copy(warrantyBlockConflict = warrantyConflict) }
+            showToast(
+                "Nota baru tidak dapat dibuat: unit masih dalam masa garansi servis (${warrantyConflict.matchedReceipt.invoiceNumber}, sisa ${warrantyConflict.remainingDays} hari)."
+            )
+            return
+        }
         val wasSaved = state.isSavedInHistory
         val existing = state.history.firstOrNull { it.id == state.draft.id }
         val now = System.currentTimeMillis()
@@ -426,7 +454,7 @@ class MainViewModel(
             repository.saveReceiptToHistory(recordToSave)
             repository.saveDraftReceipt(recordToSave)
             _uiState.update {
-                it.copy(draft = recordToSave, isSavedInHistory = true)
+                it.copy(draft = recordToSave, isSavedInHistory = true, warrantyBlockConflict = null)
             }
             syncCoordinator.pushReceipt(recordToSave, previousPhone = existing?.customerPhone)
             showToast(
@@ -481,7 +509,8 @@ class MainViewModel(
                 totals = totals,
                 isSavedInHistory = false,
                 activeTab = AppTab.EDITOR,
-                showDeviceSection = true
+                showDeviceSection = true,
+                warrantyBlockConflict = null
             )
         }
         viewModelScope.launch {
@@ -498,7 +527,8 @@ class MainViewModel(
                 totals = totals,
                 isSavedInHistory = true,
                 showDeviceSection = ReceiptFormatters.hasDeviceDetails(record.device),
-                activeTab = if (openPreview) AppTab.PREVIEW else AppTab.EDITOR
+                activeTab = if (openPreview) AppTab.PREVIEW else AppTab.EDITOR,
+                warrantyBlockConflict = null
             )
         }
         viewModelScope.launch {

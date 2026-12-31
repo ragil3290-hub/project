@@ -566,6 +566,85 @@
     renderDraftServiceProgress();
     renderItemsList();
     renderReceiptPreview();
+    renderEditorWarrantyAlert();
+  }
+
+  let warrantyBlockPrevRecord = null;
+
+  function findActiveWarrantyConflictForDraft() {
+    if (isSavedInHistory || history.some((r) => r.id === draft.id)) return null;
+    const rawSn = (draft.device && draft.device.serialNumber) || '';
+    const refDate = (draft.date || '').trim() || todayIso();
+    const res = checkWarrantyBySn(rawSn, refDate, draft.id);
+    return res && res.status === 'ACTIVE' ? res : null;
+  }
+
+  function renderEditorWarrantyAlert() {
+    const inlineEl = document.getElementById('editorWarrantyAlert');
+    const saveAlertEl = document.getElementById('editorSaveWarrantyAlert');
+    const saveBtn = document.getElementById('btnSaveHistory');
+    const conflict = findActiveWarrantyConflictForDraft();
+
+    if (saveBtn) {
+      saveBtn.classList.toggle('btn-warranty-blocked', !!conflict);
+    }
+
+    if (!conflict) {
+      if (inlineEl) { inlineEl.style.display = 'none'; inlineEl.innerHTML = ''; }
+      if (saveAlertEl) { saveAlertEl.style.display = 'none'; saveAlertEl.innerHTML = ''; }
+      return;
+    }
+
+    const prev = conflict.matchedReceipt;
+    if (inlineEl) {
+      inlineEl.style.display = '';
+      inlineEl.innerHTML = `
+        <div class="warranty-block-banner">
+          <div class="warranty-block-title">Unit Masih dalam Masa Garansi</div>
+          <div>
+            Nota baru tidak dapat dibuat. SN <span class="mono"><strong>${escapeHtml(conflict.normalizedSn)}</strong></span>
+            tercatat pada nota <span class="mono"><strong>${escapeHtml(prev.invoiceNumber)}</strong></span>
+            (${escapeHtml(formatDateIndo(prev.date))}) — kembali <strong>${conflict.daysElapsed} hari</strong>,
+            sisa garansi <strong>${conflict.remainingDays} hari</strong> (s/d ${escapeHtml(formatDateIndo(conflict.warrantyUntilDate))}).
+          </div>
+          <div>
+            <button type="button" class="btn btn-outline btn-sm" id="btnEditorOpenWarrantyPrev" style="border-color:var(--red-600); color:var(--red-700);">Lihat Nota Sebelumnya</button>
+          </div>
+        </div>
+      `;
+      const btn = document.getElementById('btnEditorOpenWarrantyPrev');
+      if (btn) btn.addEventListener('click', () => openReceiptInEditor(prev));
+    }
+    if (saveAlertEl) {
+      saveAlertEl.style.display = '';
+      saveAlertEl.innerHTML = `
+        <div class="warranty-block-banner" style="padding:9px 12px;">
+          <strong>Tidak dapat membuat nota baru:</strong> SN masih garansi (${escapeHtml(prev.invoiceNumber)}, sisa ${conflict.remainingDays} hari).
+        </div>
+      `;
+    }
+  }
+
+  function showWarrantyBlockModal(conflict) {
+    const modal = document.getElementById('warrantyBlockModal');
+    const body = document.getElementById('warrantyBlockModalBody');
+    if (!modal || !body || !conflict) return;
+    const prev = conflict.matchedReceipt;
+    warrantyBlockPrevRecord = prev;
+    const unitText = (prev.device && prev.device.deviceType) || 'Unit Servis';
+    const custText = prev.customerName || 'Pelanggan Umum';
+    body.innerHTML = `
+      <div class="warranty-result-title">SN: ${escapeHtml(conflict.normalizedSn)}</div>
+      <div class="warranty-result-meta">
+        <span class="mono"><strong>${escapeHtml(prev.invoiceNumber)}</strong></span> · ${escapeHtml(custText)}<br/>
+        ${escapeHtml(unitText)} · Terbit: ${escapeHtml(formatDateIndo(prev.date))}
+      </div>
+      <div>
+        Kembali <strong>${conflict.daysElapsed} hari</strong> · Sisa garansi <strong>${conflict.remainingDays} hari</strong>
+        (s/d ${escapeHtml(formatDateIndo(conflict.warrantyUntilDate))})
+      </div>
+    `;
+    modal.classList.add('open');
   }
 
   function renderDraftServiceProgress() {
@@ -2197,6 +2276,7 @@ ${expTableHtml}
         document.getElementById('inputInvoiceNumber').value = draft.invoiceNumber;
       }
       renderReceiptPreview();
+      renderEditorWarrantyAlert();
     });
     document.getElementById('inputCustomerName').addEventListener('input', (e) => {
       draft.customerName = e.target.value;
@@ -2212,7 +2292,11 @@ ${expTableHtml}
       renderEditorFields();
     });
     document.getElementById('inputDeviceType').addEventListener('input', (e) => { draft.device.deviceType = e.target.value; renderReceiptPreview(); });
-    document.getElementById('inputSerialNumber').addEventListener('input', (e) => { draft.device.serialNumber = e.target.value; renderReceiptPreview(); });
+    document.getElementById('inputSerialNumber').addEventListener('input', (e) => {
+      draft.device.serialNumber = e.target.value;
+      renderReceiptPreview();
+      renderEditorWarrantyAlert();
+    });
     document.getElementById('inputComplaint').addEventListener('input', (e) => { draft.device.complaint = e.target.value; renderReceiptPreview(); });
     document.getElementById('inputAccessories').addEventListener('input', (e) => { draft.device.accessories = e.target.value; renderReceiptPreview(); });
 
@@ -2368,7 +2452,34 @@ ${expTableHtml}
       });
     }
 
+    const warrantyBlockModal = document.getElementById('warrantyBlockModal');
+    const closeWarrantyBlockModal = () => {
+      if (warrantyBlockModal) warrantyBlockModal.classList.remove('open');
+      warrantyBlockPrevRecord = null;
+    };
+    const btnCloseWarrantyBlock = document.getElementById('btnCloseWarrantyBlockModal');
+    if (btnCloseWarrantyBlock) btnCloseWarrantyBlock.addEventListener('click', closeWarrantyBlockModal);
+    const btnOpenWarrantyBlockPrev = document.getElementById('btnOpenWarrantyBlockPrev');
+    if (btnOpenWarrantyBlockPrev) {
+      btnOpenWarrantyBlockPrev.addEventListener('click', () => {
+        const rec = warrantyBlockPrevRecord;
+        closeWarrantyBlockModal();
+        if (rec) openReceiptInEditor(rec);
+      });
+    }
+    if (warrantyBlockModal) {
+      warrantyBlockModal.addEventListener('click', (e) => {
+        if (e.target === warrantyBlockModal) closeWarrantyBlockModal();
+      });
+    }
+
     document.getElementById('btnSaveHistory').addEventListener('click', () => {
+      const warrantyConflict = findActiveWarrantyConflictForDraft();
+      if (warrantyConflict) {
+        showToast(`Nota baru tidak dapat dibuat: unit masih dalam masa garansi servis (${warrantyConflict.matchedReceipt.invoiceNumber}, sisa ${warrantyConflict.remainingDays} hari).`);
+        showWarrantyBlockModal(warrantyConflict);
+        return;
+      }
       const copy = JSON.parse(JSON.stringify(draft));
       const now = Date.now();
       const idx = history.findIndex((r) => r.id === copy.id);

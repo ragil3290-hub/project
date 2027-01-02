@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "description": "Nota Servis — Aplikasi Desktop Servis, Penjualan & Pembukuan Keuangan Offline",
   "main": "main.js",
+  "notaCoreVersion": 1,
   "author": "Nota Servis",
   "scripts": {
     "start": "electron .",
@@ -24,6 +25,7 @@
       "app.js",
       "sync.js",
       "preload.js",
+      "ota-updater.js",
       "qr.js",
       "main.js",
       "manifest.webmanifest",

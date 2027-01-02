@@ -45,6 +45,37 @@ jobs:
       - name: Build Windows Installer & Portable EXE
         run: npm run dist:win
 
+      - name: Generate OTA delta update manifest
+        shell: bash
+        run: |
+          node -e "
+            const fs = require('fs');
+            const path = require('path');
+            const crypto = require('crypto');
+            const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+            const version = '${{ steps.version.outputs.version }}';
+            const coreVersion = Number(pkg.notaCoreVersion || 1);
+            const otaFiles = ['index.html', 'styles.css', 'app.js', 'sync.js', 'qr.js', 'manifest.webmanifest', 'icon.png', 'icon-192.png', 'icon.svg'];
+            const files = {};
+            for (const name of otaFiles) {
+              const buf = fs.readFileSync(path.join('.', name));
+              files[name] = {
+                sha256: crypto.createHash('sha256').update(buf).digest('hex'),
+                size: buf.length
+              };
+            }
+            const manifest = {
+              version,
+              tag: 'pc-v' + version,
+              coreVersion,
+              generatedAt: new Date().toISOString(),
+              files
+            };
+            fs.mkdirSync('dist', { recursive: true });
+            fs.writeFileSync(path.join('dist', 'pc-update-manifest.json'), JSON.stringify(manifest, null, 2));
+            console.log('Generated dist/pc-update-manifest.json for v' + version + ' (coreVersion=' + coreVersion + ')');
+          "
+
       - name: Upload Windows Artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -52,6 +83,7 @@ jobs:
           path: |
             pc/dist/NotaServis-Setup-*.exe
             pc/dist/NotaServis-Portable-*.exe
+            pc/dist/pc-update-manifest.json
 
       - name: Publish GitHub Release (PC)
         uses: softprops/action-gh-release@v2
@@ -61,8 +93,19 @@ jobs:
           generate_release_notes: true
           body: |
             Versi PC Windows (Offline) Nota Servis.
-            - `NotaServis-Setup-${{ steps.version.outputs.version }}.exe`: Installer lengkap untuk Windows (shortcut Desktop & Start Menu).
+            - Klik **Perbarui Sekarang** di dalam aplikasi PC untuk mengunduh hanya file yang berubah tanpa mengunduh ulang `.exe`.
+            - `NotaServis-Setup-${{ steps.version.outputs.version }}.exe`: Installer lengkap untuk Windows (untuk instalasi pertama / pembaruan inti).
             - `NotaServis-Portable-${{ steps.version.outputs.version }}.exe`: Versi portabel langsung jalan tanpa instal.
           files: |
             pc/dist/NotaServis-Setup-*.exe
             pc/dist/NotaServis-Portable-*.exe
+            pc/dist/pc-update-manifest.json
+            pc/index.html
+            pc/styles.css
+            pc/app.js
+            pc/sync.js
+            pc/qr.js
+            pc/manifest.webmanifest
+            pc/icon.png
+            pc/icon-192.png
+            pc/icon.svg

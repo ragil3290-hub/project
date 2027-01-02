@@ -4,9 +4,14 @@ const { app, BrowserWindow, shell, Menu, ipcMain } = require('electron');
 const path = require('path');
 const http = require('http');
 const crypto = require('crypto');
+const otaUpdater = require('./ota-updater');
 
 const OAUTH_LOOPBACK_PORT = 42813;
 const OAUTH_TIMEOUT_MS = 180000;
+
+function getOtaDir() {
+  return path.join(app.getPath('userData'), 'web-update');
+}
 
 function isSafeExternalUrl(rawUrl) {
   try {
@@ -163,7 +168,8 @@ function createWindow() {
   });
 
   Menu.setApplicationMenu(null);
-  win.loadFile(path.join(__dirname, 'index.html'));
+  const initialIndex = otaUpdater.getEffectiveIndexPath(__dirname, app.getVersion(), getOtaDir());
+  win.loadFile(initialIndex);
 
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (isSafeExternalUrl(url)) {
@@ -189,7 +195,40 @@ ipcMain.handle('google-oauth-signin', async (_event, options) => {
 });
 
 ipcMain.handle('get-app-version', () => {
-  return app.getVersion();
+  return otaUpdater.getEffectiveVersionInfo(__dirname, app.getVersion(), getOtaDir()).version;
+});
+
+ipcMain.handle('get-update-meta', () => {
+  return otaUpdater.getEffectiveVersionInfo(__dirname, app.getVersion(), getOtaDir());
+});
+
+ipcMain.handle('apply-ota-update', async (event, options) => {
+  const repo = options && options.repo ? String(options.repo) : '';
+  const tag = options && options.tag ? String(options.tag) : '';
+  return otaUpdater.applyOtaUpdate({
+    repo,
+    tag,
+    bundledDir: __dirname,
+    bundledVersion: app.getVersion(),
+    otaDir: getOtaDir(),
+    onProgress: (payload) => {
+      try {
+        if (!event.sender.isDestroyed()) {
+          event.sender.send('ota-progress', payload);
+        }
+      } catch (_) {}
+    }
+  });
+});
+
+ipcMain.handle('reload-app', (event) => {
+  const win = BrowserWindow.fromWebContents(event.sender);
+  if (win && !win.isDestroyed()) {
+    const targetIndex = otaUpdater.getEffectiveIndexPath(__dirname, app.getVersion(), getOtaDir());
+    win.loadFile(targetIndex);
+    return true;
+  }
+  return false;
 });
 
 app.whenReady().then(() => {

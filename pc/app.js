@@ -2917,10 +2917,18 @@ ${expTableHtml}
     }
   }
 
-  // GitHub PC Release Update Checker (filters specifically for pc-v* / .exe releases)
+  // GitHub PC Release Update Checker (prefers delta file-only OTA, falls back to .exe)
   let pcInstalledVersion = '1.0.0';
   let pcCheckingUpdate = false;
+  let pcApplyingOta = false;
+  let pcOtaRequiresFullExe = false;
   let pcAvailableUpdate = null;
+
+  function canUseDesktopOta() {
+    return !!(window.notaServisDesktop
+      && typeof window.notaServisDesktop.applyOtaUpdate === 'function'
+      && typeof window.notaServisDesktop.reloadApp === 'function');
+  }
 
   function normalizeRepoSlug(raw) {
     const clean = String(raw || '')
@@ -2963,6 +2971,21 @@ ${expTableHtml}
     window.open(url, '_blank', 'noopener,noreferrer');
   }
 
+  function renderOtaProgress(visible, percent, text) {
+    const pct = Math.max(0, Math.min(100, Math.round(Number(percent) || 0)));
+    [
+      ['pcUpdateProgressWrap', 'pcUpdateProgressBar', 'pcUpdateProgressText'],
+      ['pcModalProgressWrap', 'pcModalProgressBar', 'pcModalProgressText']
+    ].forEach(([wrapId, barId, textId]) => {
+      const wrap = document.getElementById(wrapId);
+      const bar = document.getElementById(barId);
+      const txt = document.getElementById(textId);
+      if (wrap) wrap.style.display = visible ? '' : 'none';
+      if (bar) bar.style.width = `${pct}%`;
+      if (txt) txt.textContent = text || '';
+    });
+  }
+
   function renderPcUpdateUi(statusText, tone) {
     const verEl = document.getElementById('pcInstalledVersion');
     if (verEl) verEl.textContent = `v${pcInstalledVersion}`;
@@ -2970,12 +2993,21 @@ ${expTableHtml}
     const badge = document.getElementById('pcUpdateBadge');
     const msgEl = document.getElementById('pcUpdateStatusMsg');
     const checkBtn = document.getElementById('btnCheckPcUpdate');
+    const otaBtn = document.getElementById('btnApplyOtaUpdate');
     const setupBtn = document.getElementById('btnDownloadPcSetup');
     const portableBtn = document.getElementById('btnDownloadPcPortable');
 
+    const showOta = !!(pcAvailableUpdate && pcAvailableUpdate.hasOtaManifest && canUseDesktopOta() && !pcOtaRequiresFullExe);
+    const showExeButtons = !!(pcAvailableUpdate && !showOta);
+
     if (checkBtn) {
-      checkBtn.disabled = pcCheckingUpdate;
+      checkBtn.disabled = pcCheckingUpdate || pcApplyingOta;
       checkBtn.textContent = pcCheckingUpdate ? 'Memeriksa...' : 'Cek Pembaruan';
+    }
+    if (otaBtn) {
+      otaBtn.style.display = showOta ? '' : 'none';
+      otaBtn.disabled = pcApplyingOta;
+      otaBtn.textContent = pcApplyingOta ? 'Memperbarui...' : 'Perbarui Sekarang';
     }
 
     if (badge) {
@@ -3005,19 +3037,23 @@ ${expTableHtml}
     }
 
     if (setupBtn) {
-      setupBtn.style.display = pcAvailableUpdate && (pcAvailableUpdate.setupUrl || pcAvailableUpdate.releaseUrl) ? '' : 'none';
+      setupBtn.style.display = showExeButtons && (pcAvailableUpdate.setupUrl || pcAvailableUpdate.releaseUrl) ? '' : 'none';
+      setupBtn.classList.toggle('btn-primary', showExeButtons);
+      setupBtn.classList.toggle('btn-outline', !showExeButtons);
     }
     if (portableBtn) {
-      portableBtn.style.display = pcAvailableUpdate && pcAvailableUpdate.portableUrl ? '' : 'none';
+      portableBtn.style.display = showExeButtons && pcAvailableUpdate.portableUrl ? '' : 'none';
     }
   }
 
   function showPcUpdateModal(info) {
     const modal = document.getElementById('pcUpdateModal');
     if (!modal || !info) return;
+    const showOta = !!(info.hasOtaManifest && canUseDesktopOta() && !pcOtaRequiresFullExe);
     document.getElementById('pcUpdateModalTitle').textContent = `Pembaruan Nota Servis PC v${info.version}`;
-    document.getElementById('pcUpdateModalDesc').textContent =
-      `Versi terbaru v${info.version} sudah tersedia (saat ini v${pcInstalledVersion}). Data lokal Anda tetap aman saat memperbarui.`;
+    document.getElementById('pcUpdateModalDesc').textContent = showOta
+      ? `Versi terbaru v${info.version} tersedia (saat ini v${pcInstalledVersion}). Klik Perbarui Sekarang untuk mengunduh hanya file yang berubah dari GitHub tanpa unduh ulang .exe.`
+      : `Versi terbaru v${info.version} sudah tersedia (saat ini v${pcInstalledVersion}). Data lokal Anda tetap aman saat memperbarui.`;
     const notesEl = document.getElementById('pcUpdateModalNotes');
     if (info.notes) {
       notesEl.style.display = '';
@@ -3025,15 +3061,90 @@ ${expTableHtml}
     } else {
       notesEl.style.display = 'none';
     }
+    const mOta = document.getElementById('btnModalApplyOta');
     const mSetup = document.getElementById('btnModalDownloadSetup');
     const mPort = document.getElementById('btnModalDownloadPortable');
-    mSetup.style.display = (info.setupUrl || info.releaseUrl) ? '' : 'none';
-    mPort.style.display = info.portableUrl ? '' : 'none';
+    if (mOta) {
+      mOta.style.display = showOta ? '' : 'none';
+      mOta.disabled = pcApplyingOta;
+      mOta.textContent = pcApplyingOta ? 'Memperbarui...' : 'Perbarui Sekarang';
+    }
+    if (mSetup) {
+      mSetup.style.display = !showOta && (info.setupUrl || info.releaseUrl) ? '' : 'none';
+      mSetup.classList.toggle('btn-primary', !showOta);
+      mSetup.classList.toggle('btn-outline', showOta);
+    }
+    if (mPort) {
+      mPort.style.display = !showOta && info.portableUrl ? '' : 'none';
+    }
+    renderOtaProgress(false, 0, '');
     modal.classList.add('open');
   }
 
+  async function applyPcOtaUpdate() {
+    if (pcApplyingOta || !pcAvailableUpdate || !canUseDesktopOta()) return;
+    if (!navigator.onLine) {
+      renderPcUpdateUi('Tidak ada koneksi internet untuk mengunduh file pembaruan.', 'error');
+      return;
+    }
+
+    pcApplyingOta = true;
+    renderPcUpdateUi('Menyiapkan pembaruan file dari GitHub...', 'info');
+    renderOtaProgress(true, 8, 'Menghubungi GitHub Releases...');
+    const mOta = document.getElementById('btnModalApplyOta');
+    if (mOta) {
+      mOta.disabled = true;
+      mOta.textContent = 'Memperbarui...';
+    }
+
+    try {
+      const res = await window.notaServisDesktop.applyOtaUpdate({
+        repo: pcAvailableUpdate.repo,
+        tag: pcAvailableUpdate.tag
+      });
+
+      pcApplyingOta = false;
+      if (!res || !res.ok) {
+        if (res && res.requiresFullInstaller) {
+          pcOtaRequiresFullExe = true;
+          renderOtaProgress(false, 0, '');
+          renderPcUpdateUi(res.message, 'info');
+          showPcUpdateModal(pcAvailableUpdate);
+          return;
+        }
+        renderOtaProgress(false, 0, '');
+        renderPcUpdateUi((res && res.message) || 'Gagal mengunduh file pembaruan.', 'error');
+        if (mOta) {
+          mOta.disabled = false;
+          mOta.textContent = 'Perbarui Sekarang';
+        }
+        return;
+      }
+
+      const kb = res.downloadedBytes > 0 ? ` (${(res.downloadedBytes / 1024).toFixed(1)} KB)` : '';
+      const summary = res.upToDate
+        ? res.message
+        : `Berhasil diperbarui ke v${res.version}! Mengunduh ${res.downloadedCount} file${kb}, ${res.reusedCount} file tidak berubah. Memuat ulang...`;
+      renderOtaProgress(true, 100, summary);
+      renderPcUpdateUi(summary, 'success');
+      showToast(summary);
+
+      setTimeout(() => {
+        window.notaServisDesktop.reloadApp();
+      }, 1200);
+    } catch (err) {
+      pcApplyingOta = false;
+      renderOtaProgress(false, 0, '');
+      renderPcUpdateUi((err && err.message) || 'Terjadi kesalahan saat memperbarui.', 'error');
+      if (mOta) {
+        mOta.disabled = false;
+        mOta.textContent = 'Perbarui Sekarang';
+      }
+    }
+  }
+
   async function checkForPcUpdate(silent) {
-    if (pcCheckingUpdate) return;
+    if (pcCheckingUpdate || pcApplyingOta) return;
     const repo = normalizeRepoSlug(store.githubRepo || DEFAULT_STORE.githubRepo);
     if (!repo) {
       if (!silent) {
@@ -3049,6 +3160,7 @@ ${expTableHtml}
     }
 
     pcCheckingUpdate = true;
+    pcOtaRequiresFullExe = false;
     if (!silent) renderPcUpdateUi('Memeriksa rilis terbaru PC di GitHub...', 'info');
     try {
       const resp = await fetch(`https://api.github.com/repos/${repo}/releases?per_page=20`, {
@@ -3064,15 +3176,18 @@ ${expTableHtml}
       const pcReleases = (Array.isArray(releases) ? releases : []).filter((rel) => {
         if (!rel || rel.draft || rel.prerelease) return false;
         const tag = String(rel.tag_name || '');
-        const hasExe = Array.isArray(rel.assets) && rel.assets.some((a) => /\.exe$/i.test(String(a.name || '')));
-        return /^pc-v/i.test(tag) || hasExe;
+        const hasAsset = Array.isArray(rel.assets) && rel.assets.some((a) => {
+          const n = String(a.name || '');
+          return /\.exe$/i.test(n) || /^pc-update-manifest\.json$/i.test(n);
+        });
+        return /^pc-v/i.test(tag) || hasAsset;
       });
 
       pcCheckingUpdate = false;
       if (!pcReleases.length) {
         pcAvailableUpdate = null;
         if (!silent) {
-          renderPcUpdateUi(`Belum ada rilis PC Windows (.exe) yang dipublikasikan di GitHub (${repo}).`, 'error');
+          renderPcUpdateUi(`Belum ada rilis PC Windows yang dipublikasikan di GitHub (${repo}).`, 'error');
         }
         return;
       }
@@ -3083,17 +3198,22 @@ ${expTableHtml}
       ));
 
       const latest = pcReleases[0];
-      const latestVer = String(latest.tag_name || latest.name || '')
+      const latestTag = String(latest.tag_name || '').trim();
+      const latestVer = String(latestTag || latest.name || '')
         .replace(/^pc-v/i, '')
         .replace(/^v/i, '')
         .trim() || pcInstalledVersion;
       const assets = Array.isArray(latest.assets) ? latest.assets : [];
+      const hasOtaManifest = assets.some((a) => /^pc-update-manifest\.json$/i.test(String(a.name || '')));
       const setupAsset = assets.find((a) => /setup.*\.exe$/i.test(String(a.name || '')));
       const portableAsset = assets.find((a) => /portable.*\.exe$/i.test(String(a.name || '')));
       const anyExe = assets.find((a) => /\.exe$/i.test(String(a.name || '')));
 
       const info = {
+        repo,
+        tag: latestTag,
         version: latestVer,
+        hasOtaManifest,
         notes: String(latest.body || '').trim(),
         setupUrl: (setupAsset && setupAsset.browser_download_url) || (anyExe && anyExe.browser_download_url) || '',
         portableUrl: (portableAsset && portableAsset.browser_download_url) || '',
@@ -3103,7 +3223,10 @@ ${expTableHtml}
       const isNewer = compareVersions(latestVer, pcInstalledVersion) > 0;
       if (isNewer) {
         pcAvailableUpdate = info;
-        renderPcUpdateUi(`Tersedia versi baru v${latestVer} (saat ini v${pcInstalledVersion}).`, 'info');
+        const msg = hasOtaManifest && canUseDesktopOta()
+          ? `Tersedia versi baru v${latestVer} (saat ini v${pcInstalledVersion}). Klik Perbarui Sekarang untuk update file saja tanpa unduh ulang .exe.`
+          : `Tersedia versi baru v${latestVer} (saat ini v${pcInstalledVersion}).`;
+        renderPcUpdateUi(msg, 'info');
         showPcUpdateModal(info);
       } else {
         pcAvailableUpdate = null;
@@ -3122,6 +3245,21 @@ ${expTableHtml}
   function bindPcUpdateEvents() {
     const checkBtn = document.getElementById('btnCheckPcUpdate');
     if (checkBtn) checkBtn.addEventListener('click', () => checkForPcUpdate(false));
+
+    const otaBtn = document.getElementById('btnApplyOtaUpdate');
+    const modalOtaBtn = document.getElementById('btnModalApplyOta');
+    if (otaBtn) otaBtn.addEventListener('click', applyPcOtaUpdate);
+    if (modalOtaBtn) modalOtaBtn.addEventListener('click', applyPcOtaUpdate);
+
+    if (window.notaServisDesktop && typeof window.notaServisDesktop.onOtaProgress === 'function') {
+      window.notaServisDesktop.onOtaProgress((payload) => {
+        if (!payload) return;
+        const total = Math.max(1, Number(payload.total) || 1);
+        const cur = Math.max(0, Number(payload.current) || 0);
+        const pct = payload.stage === 'done' ? 100 : payload.stage === 'manifest' ? 8 : Math.min(96, 10 + (cur / total) * 85);
+        renderOtaProgress(true, pct, payload.message || 'Memperbarui file...');
+      });
+    }
 
     const openSetup = () => {
       if (pcAvailableUpdate) openExternalSafe(pcAvailableUpdate.setupUrl || pcAvailableUpdate.releaseUrl);
@@ -3142,23 +3280,25 @@ ${expTableHtml}
     if (s2) s2.addEventListener('click', openSetup);
     if (p2) p2.addEventListener('click', openPortable);
     if (closeModalBtn && modal) {
-      closeModalBtn.addEventListener('click', () => modal.classList.remove('open'));
+      closeModalBtn.addEventListener('click', () => {
+        if (!pcApplyingOta) modal.classList.remove('open');
+      });
     }
     if (modal) {
       modal.addEventListener('click', (e) => {
-        if (e.target === modal) modal.classList.remove('open');
+        if (e.target === modal && !pcApplyingOta) modal.classList.remove('open');
       });
     }
 
     const isDesktopApp = !!(window.notaServisDesktop && typeof window.notaServisDesktop.getAppVersion === 'function');
     const isHttp = window.location.protocol === 'http:' || window.location.protocol === 'https:';
     const previewParam = new URLSearchParams(window.location.search).get('preview');
-    const isWebPreviewReadOnly = !isDesktopApp && (isHttp || previewParam === '1');
+    const isWebPreview = !isDesktopApp && (isHttp || previewParam === '1');
     if (!isDesktopApp) {
       const footer = document.querySelector('.sidebar-footer');
       if (footer) {
-        footer.innerHTML = isWebPreviewReadOnly
-          ? '<strong>Mode Web Preview</strong><br />Tampilan hanya lihat. Semua tombol aksi dinonaktifkan kecuali menu navigasi.'
+        footer.innerHTML = isWebPreview
+          ? '<strong>Mode Web Preview</strong><br />Semua tombol aktif, kecuali tombol instal.'
           : '<strong>Mode Offline PC</strong><br />Data tersimpan lokal di perangkat ini tanpa butuh internet.';
       }
     }
